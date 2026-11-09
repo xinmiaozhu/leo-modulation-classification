@@ -1,8 +1,9 @@
 # Practical-extension protocol
 
 The receiver uses DCFT acquisition without a post-acquisition search. See
-[RUN_DCFT.md](../RUN_DCFT.md) for the manuscript rebuild and artifact locations.
-The training/evaluation runner is `scripts/16_run_dcft_seeds.py`.
+[the manuscript cleanup report](../docs/cleanup_20261109/REPORT.zh-CN.md)
+for retained artifact locations and experiment entry points.
+The training/evaluation runner is `scripts/15_run_dcft_seeds.py`.
 
 ## Joint-impairment split
 
@@ -27,7 +28,7 @@ noise:
 
 Use `scripts/06_precompute_pilot_mu.py --estimator-type dcft_acquisition` with joint CFO search bounds covering
 the generated interval, then rebuild compensated I/Q and all-candidate EVM
-features with scripts 08 and 10. Train on the new train split, select all
+features with scripts 07 and 09. Train on the new train split, select all
 hyperparameters on validation only, and report the untouched test split. A
 frozen AWGN checkpoint evaluation is a mismatch stress test, not a headline
 robustness result.

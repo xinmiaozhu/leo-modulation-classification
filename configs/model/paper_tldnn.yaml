@@ -1,0 +1,6 @@
+# Upstream RML2018 backbone. AP conversion occurs inside the model.
+# Feed compensated I/Q with --iq-normalize none.
+model:
+  input_length: 1024
+  train_windows: 4
+  window_batch_size: 128

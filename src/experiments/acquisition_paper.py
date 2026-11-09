@@ -94,7 +94,7 @@ def timing():
 
 def build_features(method='dcft_acquisition'):
     """Complete main features or test-only counterfactuals with explicit validity."""
-    threadpool_limits(1); module=script('10_precompute_symbol_constellation.py')
+    threadpool_limits(1); module=script('09_precompute_symbol_constellation.py')
     pilot=FEATURES/'protocol_b_pilot.h5'
     dest=FEATURES/('protocol_b_iqcomp.h5' if method=='dcft_acquisition' else f'frontend_{method}.h5')
     dest.parent.mkdir(parents=True,exist_ok=True)

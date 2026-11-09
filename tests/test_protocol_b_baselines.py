@@ -25,8 +25,8 @@ def load_script(name):
     (0xC0000409, True, True), (0xC0000409, False, False), (1, True, False),
 ])
 def test_training_exit_recovery_requires_known_code_and_verified_outputs(monkeypatch, code, complete, accepted):
-    runner = load_script("16_run_dcft_seeds.py")
-    command = ["python", "scripts/12_train_model.py"]
+    runner = load_script("15_run_dcft_seeds.py")
+    command = ["python", "scripts/11_train_model.py"]
     def fail(*args, **kwargs):
         raise runner.subprocess.CalledProcessError(code, command)
     monkeypatch.setattr(runner.subprocess, "run", fail)
@@ -40,7 +40,7 @@ def test_training_exit_recovery_requires_known_code_and_verified_outputs(monkeyp
 
 def test_frozen_hoc_keeps_iq_and_matches_reference(tmp_path):
     from src.drc_hoc.cumulants import extract_hoc_features
-    module = load_script("08_precompute_external_mu_hoc.py")
+    module = load_script("07_precompute_external_mu_hoc.py")
     rng = np.random.default_rng(15)
     iq = rng.normal(size=(3, 2, 128)).astype(np.float32)
     source, raw, output = [tmp_path / name for name in ("source.h5", "raw.h5", "hoc.h5")]
@@ -72,7 +72,7 @@ def test_frozen_hoc_keeps_iq_and_matches_reference(tmp_path):
 @pytest.mark.parametrize("protocol", ["A", "B"])
 @pytest.mark.parametrize("method", ["fusion_hoc", "iq_hoc"])
 def test_final_hoc_runner_uses_frozen_inputs_and_checkpoint_config(tmp_path, monkeypatch, protocol, method):
-    runner = load_script("17_run_representation_ablation_seeds.py")
+    runner = load_script("16_run_representation_ablation_seeds.py")
     monkeypatch.setattr(runner, "ROOT", tmp_path)
     cfg = runner.PROTOCOLS[protocol]
     for path in cfg.values():
@@ -82,8 +82,8 @@ def test_final_hoc_runner_uses_frozen_inputs_and_checkpoint_config(tmp_path, mon
     calls = []
     monkeypatch.setattr(runner, "run", lambda command, log_path, dry_run=False: calls.append(command))
     runner.main(["--protocols", protocol, "--methods", method, "--dry-run"])
-    train = [c for c in calls if c[1].endswith("12_train_model.py")]
-    evaluate = [c for c in calls if c[1].endswith("13_evaluate_model.py")]
+    train = [c for c in calls if c[1].endswith("11_train_model.py")]
+    evaluate = [c for c in calls if c[1].endswith("12_evaluate_model.py")]
     assert len(train) == len(evaluate) == 5
     assert [int(c[c.index("--seed") + 1]) for c in train] == runner.SEEDS
     for t, e in zip(train, evaluate):
@@ -104,7 +104,7 @@ def test_final_hoc_runner_uses_frozen_inputs_and_checkpoint_config(tmp_path, mon
 
 
 def test_hoc_paired_summary_retains_existing_methods_and_rejects_bad_indices(tmp_path, monkeypatch):
-    runner = load_script("17_run_representation_ablation_seeds.py")
+    runner = load_script("16_run_representation_ablation_seeds.py")
     monkeypatch.setattr(runner, "ROOT", tmp_path)
     cfg = dict(runner.PROTOCOLS["B"])
     cfg.update(eval_raw="raw.h5", eval_splits="split.npz")
@@ -143,7 +143,7 @@ def test_hoc_paired_summary_retains_existing_methods_and_rejects_bad_indices(tmp
 
 
 def test_missing_baselines_use_protocol_b_and_native_preprocessing(tmp_path, monkeypatch):
-    runner = load_script("16_run_dcft_seeds.py")
+    runner = load_script("15_run_dcft_seeds.py")
     monkeypatch.setattr(runner, "ROOT", tmp_path)
     for path in runner.DATA.values():
         target = tmp_path / path
@@ -173,7 +173,7 @@ def test_missing_baselines_use_protocol_b_and_native_preprocessing(tmp_path, mon
 
 
 def test_summary_retains_existing_methods_and_repairs_missing_csv(tmp_path, monkeypatch):
-    runner = load_script("16_run_dcft_seeds.py")
+    runner = load_script("15_run_dcft_seeds.py")
     monkeypatch.setattr(runner, "ROOT", tmp_path)
     monkeypatch.setattr(runner, "validate_test_predictions", lambda *args: None)
     monkeypatch.setattr(runner, "DATA", {})
@@ -185,7 +185,7 @@ def test_summary_retains_existing_methods_and_repairs_missing_csv(tmp_path, monk
     pd.DataFrame({"correct": [1, 1]}).to_csv(result / "proposed/seed_41_test.csv", index=False)
     # A summary alone must not cause evaluation to be skipped.
     def evaluate(command, dry_run):
-        assert command[1].endswith("13_evaluate_model.py")
+        assert command[1].endswith("12_evaluate_model.py")
         output = tmp_path / command[command.index("--output") + 1]
         pd.DataFrame({"correct": [1, 0]}).to_csv(output, index=False)
     monkeypatch.setattr(runner, "run", evaluate)
@@ -203,7 +203,7 @@ def test_summary_retains_existing_methods_and_repairs_missing_csv(tmp_path, monk
 
 @pytest.mark.parametrize("methods", [["iqformer"], ["cnn2", "cnn_lstm_dual", "satellite_cnn"]])
 def test_iqformer_final_ab_runner_uses_matched_seeds_and_checkpoint_config(monkeypatch, methods):
-    runner = load_script("16_run_dcft_seeds.py")
+    runner = load_script("15_run_dcft_seeds.py")
     calls = []
     monkeypatch.setattr(runner, "run", lambda command, dry_run: calls.append(command))
     monkeypatch.setattr(sys, "argv", ["runner", "--protocols", "A", "B",
@@ -222,7 +222,7 @@ def test_iqformer_final_ab_runner_uses_matched_seeds_and_checkpoint_config(monke
 
 
 def test_five_seed_curve_uses_sample_sd_and_rejects_missing_or_duplicate_seed():
-    plot = load_script("47_plot_protocol_b_accuracy_vs_snr.py")
+    plot = load_script("42_plot_protocol_b_accuracy_vs_snr.py")
     seeds = [41, 73, 107, 149, 211]
     table = pd.DataFrame(dict(method=["model"] * 5, display_label=["Model"] * 5,
                               snr_db=[0.] * 5, seed=seeds, sample_count=[700] * 5,
@@ -237,19 +237,19 @@ def test_five_seed_curve_uses_sample_sd_and_rejects_missing_or_duplicate_seed():
 
 
 def test_partial_campaign_does_not_publish_final_five_seed_means(tmp_path, monkeypatch):
-    runner = load_script("16_run_dcft_seeds.py")
+    runner = load_script("15_run_dcft_seeds.py")
     monkeypatch.setattr(runner, "ROOT", tmp_path)
     monkeypatch.setattr(runner, "protocol_inputs", lambda p: {})
     runner.five_seed_report(require_complete=False)
     output = tmp_path / "outputs/results/baseline_comparison"
     assert not (output / "seed_summary.csv").exists()
-    assert len(json.loads((output / "completeness.json").read_text())["missing"]) == 70
+    assert len(json.loads((output / "completeness.json").read_text())["missing"]) == 80
     with pytest.raises(ValueError, match="incomplete"):
         runner.five_seed_report(require_complete=True)
 
 
 def test_complete_campaign_publishes_percent_accuracy_and_paired_sample_sd(tmp_path, monkeypatch):
-    runner = load_script("16_run_dcft_seeds.py")
+    runner = load_script("15_run_dcft_seeds.py")
     monkeypatch.setattr(runner, "ROOT", tmp_path)
     cfg = dict(eval_raw="raw.h5", eval_splits="splits.npz")
     monkeypatch.setattr(runner, "protocol_inputs", lambda p: cfg)
@@ -258,7 +258,7 @@ def test_complete_campaign_publishes_percent_accuracy_and_paired_sample_sd(tmp_p
         f["snr_db"] = [-4., 8.]
     np.savez(tmp_path / "splits.npz", test=[0, 1])
     for protocol in ("A", "B"):
-        for method in runner.METHODS:
+        for method in runner.methods_for_protocol(protocol):
             for seed in runner.SEEDS:
                 path = runner.prediction_path(protocol, method, seed)
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -269,17 +269,17 @@ def test_complete_campaign_publishes_percent_accuracy_and_paired_sample_sd(tmp_p
                     split="test", accuracy=1.0 if perfect else 0.5)))
     costs = tmp_path / "outputs/results/baseline_comparison/protocol_b_accuracy_complexity.csv"
     costs.parent.mkdir(parents=True)
-    pd.DataFrame(dict(method_id=["C1", "C2", "C3", "C4", "C5", "C6", "Proposed"],
-                      method=list(range(7)), accuracy=[0.9] * 7, accuracy_percent=[90.] * 7,
-                      parameter_count=[100] * 7, estimated_mmacs=[1.] * 7,
-                      network_cpu_median_ms=[2.] * 7, end_to_end_cpu_median_ms=[3.] * 7)).to_csv(costs, index=False)
+    pd.DataFrame(dict(method_id=["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "Proposed"],
+                      method=list(range(9)), accuracy=[0.9] * 9, accuracy_percent=[90.] * 9,
+                      parameter_count=[100] * 9, estimated_mmacs=[1.] * 9,
+                      network_cpu_median_ms=[2.] * 9, end_to_end_cpu_median_ms=[3.] * 9)).to_csv(costs, index=False)
     runner.five_seed_report()
     output = tmp_path / "outputs/results/baseline_comparison"
     first_report = (output / "table_iv.csv").read_bytes()
     runner.five_seed_report()
     assert (output / "table_iv.csv").read_bytes() == first_report
     summary = pd.read_csv(output / "seed_summary.csv")
-    assert len(summary) == 14 and (summary["count"] == 5).all()
+    assert len(summary) == 16 and (summary["count"] == 5).all()
     cnn = summary[(summary.protocol == "A") & (summary.method == "cnn2")].iloc[0]
     assert cnn.mean_percent == 60
     assert cnn.sample_sd_percent == pytest.approx(np.sqrt(500))
@@ -298,7 +298,7 @@ def test_complete_campaign_publishes_percent_accuracy_and_paired_sample_sd(tmp_p
 
 
 def test_formal_plot_entries_default_to_all_five_seeds(monkeypatch):
-    plot = load_script("47_plot_protocol_b_accuracy_vs_snr.py")
+    plot = load_script("42_plot_protocol_b_accuracy_vs_snr.py")
     calls = []
     monkeypatch.setattr(plot, "plot_five_seed", lambda protocol, output_dir=None: calls.append(protocol))
     monkeypatch.setattr(sys, "argv", ["plot"])
@@ -309,14 +309,14 @@ def test_formal_plot_entries_default_to_all_five_seeds(monkeypatch):
     monkeypatch.setattr(sys, "argv", ["plot", "--seed", "41"])
     with pytest.raises(SystemExit):
         plot.main()
-    plot_a = load_script("46_plot_paper_baseline_comparison.py")
+    plot_a = load_script("41_plot_paper_baseline_comparison.py")
     monkeypatch.setattr(sys, "argv", ["plot", "--single-seed"])
     with pytest.raises(SystemExit):
         plot_a.main()
 
 
 def test_table_iv_default_cannot_accept_single_seed_accuracy_override(monkeypatch):
-    benchmark = load_script("40_benchmark_paper_models.py")
+    benchmark = load_script("37_benchmark_paper_models.py")
     monkeypatch.setattr(sys, "argv", ["benchmark"])
     assert benchmark.parse_args().table_iv
     monkeypatch.setattr(sys, "argv", ["benchmark", "--table-iv", "--summary", "seed41.csv"])
@@ -329,11 +329,12 @@ def test_table_iv_default_cannot_accept_single_seed_accuracy_override(monkeypatc
 
 def test_formal_figure_exports_mean_sd_and_publication_names(tmp_path, monkeypatch):
     from types import SimpleNamespace
-    plot = load_script("47_plot_protocol_b_accuracy_vs_snr.py")
+    plot = load_script("42_plot_protocol_b_accuracy_vs_snr.py")
     monkeypatch.setattr(plot, "ROOT", tmp_path)
     verified = []
     monkeypatch.setattr(plot, "load_runner", lambda: SimpleNamespace(
-        five_seed_report=lambda require_complete: verified.append(require_complete)))
+        five_seed_report=lambda require_complete, publish_costs: verified.append(require_complete),
+        methods_for_protocol=lambda protocol: [m[0] for m in plot.METHODS if protocol == "B" or m[0] not in ("stfgcn", "tldnn")]))
     rows = [dict(method=method, display_label=label, seed=seed, snr_db=snr,
                  sample_count=700, accuracy_percent=70. + i)
             for method, label, *_ in plot.METHODS
@@ -353,7 +354,7 @@ def test_formal_figure_exports_mean_sd_and_publication_names(tmp_path, monkeypat
 
 
 def test_iqformer_predictions_reject_duplicate_test_rows(tmp_path, monkeypatch):
-    runner = load_script("16_run_dcft_seeds.py")
+    runner = load_script("15_run_dcft_seeds.py")
     monkeypatch.setattr(runner, "ROOT", tmp_path)
     with h5py.File(tmp_path / "raw.h5", "w") as f:
         f["label"] = [0, 1]

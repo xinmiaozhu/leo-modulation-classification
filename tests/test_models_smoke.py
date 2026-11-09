@@ -79,7 +79,7 @@ def test_drc_dualnet_input_combinations(use_iq, use_hoc, use_evm):
 def test_hoc_ablation_checkpoint_restores_branch_and_uses_hoc():
     root = Path(__file__).resolve().parents[1]
     modules = []
-    for name in ("12_train_model", "13_evaluate_model"):
+    for name in ("11_train_model", "12_evaluate_model"):
         spec = importlib.util.spec_from_file_location(name, root / "scripts" / (name + ".py"))
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
@@ -105,7 +105,7 @@ def test_hoc_ablation_checkpoint_restores_branch_and_uses_hoc():
 def test_iq_hoc_control_matches_descriptor_encoder_and_ignores_descriptor():
     root = Path(__file__).resolve().parents[1]
     modules = []
-    for name in ("12_train_model", "13_evaluate_model"):
+    for name in ("11_train_model", "12_evaluate_model"):
         spec = importlib.util.spec_from_file_location(name, root / "scripts" / (name + ".py"))
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
@@ -142,7 +142,7 @@ def test_iq_hoc_control_matches_descriptor_encoder_and_ignores_descriptor():
 def test_retained_model_configs_train_eval_compatible(config_path):
     root = Path(__file__).resolve().parents[1]
     modules = []
-    for name in ("12_train_model", "13_evaluate_model"):
+    for name in ("11_train_model", "12_evaluate_model"):
         spec = importlib.util.spec_from_file_location(name, root / "scripts" / (name + ".py"))
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)

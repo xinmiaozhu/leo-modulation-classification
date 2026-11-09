@@ -1,0 +1,6 @@
+# Upstream 128-node backbone with declared STFT preprocessing adaptation.
+# See docs/recent_baselines.md. Test inference covers all 64 native windows.
+model:
+  input_length: 128
+  train_windows: 4
+  window_batch_size: 64

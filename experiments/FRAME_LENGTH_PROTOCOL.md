@@ -1,8 +1,8 @@
 # Four-length Protocol-B experiment
 
-The retired multi-length residual-gamma diagnostic has been removed from script 32.
+The retired multi-length residual-gamma diagnostic has been removed from script 29.
 Its fixed-model classification scans, theoretical diagnostics, and helper functions
-used by scripts 33 and 36 remain available. This campaign has independent data,
+used by scripts 30 and 33 remain available. This campaign has independent data,
 checkpoints, logs, and paper artifacts.
 
 ## Frozen design
@@ -25,14 +25,11 @@ checkpoints, logs, and paper artifacts.
 - Descriptor: all 48 exact-mixture features, receiver-derived cross-fitted pilot
   residual, at most 512 available payload symbols, eight edge symbols excluded
   at either end. Short observations never duplicate symbols to reach 512.
-- Models: proposed I/Q + CD, I/Q-only ablation, IQFormer. Each is independently
-  trained for each length with seeds 41,73,107,149,211: 60 training/test cells.
+- Model: Proposed I/Q + CD only, independently trained at each length with
+  seeds 41,73,107,149,211: 20 training/test cells.
 - Training matches `train_long.yaml`: AdamW, LR 0.0005, batch 128, maximum 100
   epochs, cosine schedule, validation early stopping patience 25. No test-based
   checkpoint selection. Descriptor normalization is fitted on training only.
-- IQFormer keeps its established long-frame implementation: four randomly
-  selected 128-sample windows in training, all non-overlapping windows in
-  validation/test. It does not consume the constellation descriptor.
 
 ## Front end and long-frame checks
 
@@ -61,14 +58,14 @@ quadratic-phase stress model.
 Exact PDF page-size checks require the paper extra (`python -m pip install -e ".[paper]"`).
 
 ```powershell
-.\.venv-cuda\Scripts\python.exe scripts/50_run_frame_length_experiment.py
+.\.venv-cuda\Scripts\python.exe scripts/45_run_frame_length_experiment.py
 ```
 
 For an isolated integration check (308 parent frames, one training epoch,
-one seed, all four lengths and three models):
+one seed, all four lengths and the Proposed model):
 
 ```powershell
-.\.venv-cuda\Scripts\python.exe scripts/50_run_frame_length_experiment.py --smoke --stages data features train diagnostics
+.\.venv-cuda\Scripts\python.exe scripts/45_run_frame_length_experiment.py --smoke --stages data features train diagnostics
 ```
 
 Smoke artifacts have a separate `_smoke` campaign name and cannot be published
@@ -93,10 +90,10 @@ training run is substituted for the five-seed formal experiment.
 - Markdown notes and artifact manifest:
   `outputs/results/frame_length_dcft_acquisition/paper/`.
 
-After the 60 validated test results, frozen diagnostics, and timing runs exist:
+After the 20 validated test results, frozen diagnostics, and timing runs exist:
 
 ```powershell
-.\.venv\Scripts\python.exe scripts/51_plot_frame_length_experiment.py
+.\.venv\Scripts\python.exe scripts/46_plot_frame_length_experiment.py
 ```
 
 The final controller invokes the same publication function automatically. It
@@ -127,3 +124,12 @@ labels, true noise variance, or true channel gains. These are frozen-input
 diagnostics, not separately retrained alternative receivers or accuracy bounds.
 They do not reuse the 8192-point empirical calibration thresholds or claim
 new calibrated guarantees. Such thresholds require a separate calibration set.
+
+## Existing results
+
+The historical acquisition-plus-refinement `frame_length_protocol_b` datasets,
+checkpoints and results were removed on 2026-11-09 because the manuscript uses
+the completed acquisition-only campaign. See `docs/cleanup_20261109/plan.json`
+for the per-file record. The default `frame_length_dcft_acquisition` campaign,
+including all 20 completed cells, remains available and is the source for the
+public frame-length figure.

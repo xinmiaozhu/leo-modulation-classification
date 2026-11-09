@@ -13,6 +13,12 @@ from src.experiments import frame_length as campaign
 from src.experiments.frame_length_report import publish, plot_curves
 
 
+def test_campaign_runs_only_proposed():
+    assert list(campaign.METHODS) == ['proposed']
+    assert campaign.protocol()['methods'] == ['proposed']
+    assert len(campaign.LENGTHS) * len(campaign.SEEDS) * len(campaign.METHODS) == 20
+
+
 def test_long_frame_fft_alias_is_lifted_into_physical_cfo_interval():
     t=np.arange(128)*128/200000
     mu,fd0=-8000.,-500.
@@ -91,12 +97,12 @@ def test_plot_matches_reference_export_dimensions(tmp_path):
 
 
 def test_retired_scan_removed_and_calibration_helpers_remain():
-    scan=campaign.module('32_validate_feature_degradation.py')
+    scan=campaign.module('29_validate_feature_degradation.py')
     assert not hasattr(scan,'_controlled_residual_scan')
     for name in ('_controlled_classification_scan','_load_fixed_classifier','_build_evm_features_for_frame',
                  '_resolve_symbol_config','_standardize_evm','_predict_fixed_classifier'):
         assert callable(getattr(scan,name))
-    for filename,function in [('33_check_rate_sign_and_cfo_sensitivity.py','load_scan_module'),
-                              ('36_calibrate_joint_eta.py','_load_degradation_helpers')]:
+    for filename,function in [('30_check_rate_sign_and_cfo_sensitivity.py','load_scan_module'),
+                              ('33_calibrate_joint_eta.py','_load_degradation_helpers')]:
         imported=getattr(campaign.module(filename),function)()
         assert callable(imported._build_evm_features_for_frame)

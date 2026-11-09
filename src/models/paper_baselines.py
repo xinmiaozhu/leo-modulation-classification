@@ -1056,6 +1056,81 @@ class IQFormerBaseline(_WindowedIQBaseline):
         return self._result(logits, features, return_aux, num_windows=num_windows)
 
 
+class TLDNNBaseline(_WindowedIQBaseline):
+    """Official RML2018 backbone with native 1024-sample AP windows.
+
+    AP preprocessing follows upstream get_amp_phase on each native window.
+    The input must be compensated I/Q without prior frame centering.
+    """
+    def __init__(self, num_classes, input_length=1024, train_windows=4,
+                 window_batch_size=128, feature_dim=None, dropout=0.2):
+        if input_length != 1024:
+            raise ValueError("TLDNN RML2018 uses 1024 samples and 64 positional tokens")
+        super().__init__(input_length, train_windows, window_batch_size)
+        from src.models.vendor.tldnn import TransformerLSTM
+        self.core = TransformerLSTM(classes=num_classes, dropout=dropout)
+
+    @staticmethod
+    def amplitude_phase(iq):
+        amplitude = torch.linalg.vector_norm(iq, dim=1)
+        low = amplitude.amin(dim=-1, keepdim=True)
+        span = amplitude.amax(dim=-1, keepdim=True) - low
+        amplitude = (amplitude - low) / span.clamp_min(1e-8)
+        phase = torch.atan2(iq[:, 1], iq[:, 0]) / torch.pi
+        return torch.stack((amplitude, phase), dim=1)
+
+    def _encode_window(self, iq):
+        logits = self.core(self.amplitude_phase(iq))
+        return logits, logits
+
+    def forward(self, iq, *args, return_aux=False, **kwargs):
+        logits, features, num_windows = self._window_forward(iq, self._encode_window)
+        return self._result(logits, features, return_aux, num_windows=num_windows)
+
+
+class STFGCNBaseline(_WindowedIQBaseline):
+    """Official 128-node STF-GCN backbone with declared STFT adaptation.
+
+    The upstream release omits its preprocessing. We use a reproducible
+    complex-I/Q magnitude STFT, periodic Blackman length 31, FFT 128, hop 1,
+    centered zero padding, spectrum scaling, first 40 frequency bins.
+    This is explicitly an adapted baseline, not an exact recipe reproduction.
+    """
+    def __init__(self, num_classes, input_length=128, train_windows=4,
+                 window_batch_size=64, feature_dim=None, dropout=0.2):
+        if input_length != 128:
+            raise ValueError("STF-GCN uses the published 128-node architecture")
+        super().__init__(input_length, train_windows, window_batch_size)
+        from src.models.vendor.stfgcn import Net
+        self.core = Net('2016.10a', 'cpu')
+        self.core.linear = nn.Linear(self.core.linear.in_features, num_classes)
+        n = torch.arange(31, dtype=torch.float64)
+        window = torch.blackman_window(31, periodic=True, dtype=torch.float64)
+        angle = 2 * torch.pi * torch.arange(40, dtype=torch.float64)[:, None] * n / 128
+        self.register_buffer('stft_real', (angle.cos()*window/window.sum()).float()[:, None], persistent=False)
+        self.register_buffer('stft_imag', (-angle.sin()*window/window.sum()).float()[:, None], persistent=False)
+
+    def stft_features(self, iq):
+        re = F.conv1d(iq[:, :1], self.stft_real, padding=15) - F.conv1d(iq[:, 1:], self.stft_imag, padding=15)
+        im = F.conv1d(iq[:, :1], self.stft_imag, padding=15) + F.conv1d(iq[:, 1:], self.stft_real, padding=15)
+        return torch.linalg.vector_norm(torch.stack((re, im), dim=-1), dim=-1)
+
+    def _encode_window(self, iq):
+        spectrum = self.stft_features(iq)
+        if self.training:
+            # Paper Eq. (5): rotations leave complex-STFT magnitude unchanged.
+            k = torch.randint(4, (len(iq),), device=iq.device)
+            cos = torch.tensor([1., 0., -1., 0.], device=iq.device)[k, None]
+            sin = torch.tensor([0., 1., 0., -1.], device=iq.device)[k, None]
+            iq = torch.stack((cos*iq[:, 0]-sin*iq[:, 1], sin*iq[:, 0]+cos*iq[:, 1]), dim=1)
+        logits = self.core(torch.cat((iq, spectrum), dim=1))
+        return logits, logits
+
+    def forward(self, iq, *args, return_aux=False, **kwargs):
+        logits, features, num_windows = self._window_forward(iq, self._encode_window)
+        return self._result(logits, features, return_aux, num_windows=num_windows)
+
+
 PAPER_BASELINE_MODELS = {
     "paper_cnn2": CNN2Baseline,
     "paper_mcnet": MCNetBaseline,
@@ -1063,6 +1138,8 @@ PAPER_BASELINE_MODELS = {
     "paper_satellite_cnn": SatelliteLightCNNBaseline,
     "paper_starnet": STARNetBaseline,
     "paper_iqformer": IQFormerBaseline,
+    "paper_stfgcn": STFGCNBaseline,
+    "paper_tldnn": TLDNNBaseline,
 }
 
 

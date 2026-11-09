@@ -15,32 +15,31 @@ and options have been removed. The default is `--estimator-type dcft_acquisition
 `DCFTPilotEstimator` from `src.drc_hoc.dcft_estimator`.
 The independent `coherent_grid` baseline retains its Protocol-A settings.
 
-The per-stage commands for rebuilding the affected manuscript results are in
-[RUN_DCFT.md](RUN_DCFT.md). Run the existing scripts individually; there is no
-additional persistent campaign entry point. New Protocol-B artifacts use
-`dcft_acquisition` directories to separate them from historical results.
+All experiment entry points and the old-to-new filename mapping are in
+[the script index](scripts/README.md).
+Run the existing scripts individually; there is no additional persistent
+campaign entry point. Final Protocol-B artifacts use `dcft_acquisition` directories.
 
 Dependencies are declared in `setup.py`; no separate requirements file is needed.
 The `dev` extra installs pytest. Training guides use CUDA; use `--device cpu`
 when a CUDA-capable PyTorch installation is unavailable.
 
 Dataset-generation commands are in [PRACTICAL_PROTOCOL.md](experiments/PRACTICAL_PROTOCOL.md).
-The [script index](scripts/README.md) lists all entry points in task order and
-explains the optional experiment branches.
+The script index lists all current entry points in their original execution order.
 
-The common training and evaluation entry points are `scripts/12_train_model.py`
-and `scripts/13_evaluate_model.py`. Their default model is `drc_dualnet`, using
+The common training and evaluation entry points are `scripts/11_train_model.py`
+and `scripts/12_evaluate_model.py`. Their default model is `drc_dualnet`, using
 `configs/model/dualnet_iq_evm.yaml`. The `DRCDualNet` classifier uses the I/Q and
 descriptor streams; existing two-stream state-dict checkpoints remain compatible.
 The other two `dualnet_*.yaml` files implement the paper's single-stream ablations.
-The existing representation runner (18) also evaluates the optional HOC branch
+The existing representation runner (17) also evaluates the optional HOC branch
 with `--methods fusion_hoc` and the I/Q + HOC control with `--methods iq_hoc`
 under both final protocols. The latter disables the descriptor branch and
 matches its encoder widths for the auxiliary-representation comparison.
 Both controls use real 21-D HOC from frozen compensated I/Q and seeds
 41, 73, 107, 149, 211. Only `fusion_hoc` also consumes the complete 48-D
 descriptor. See the training guides for commands.
-The six `paper_*.yaml` files configure the published comparison baselines.
+The eight `paper_*.yaml` files configure the published comparison baselines.
 
 `src/` contains shared implementations, `scripts/` contains experiment entry points,
 `configs/` contains active settings, and `tests/` contains regression checks.
@@ -49,35 +48,25 @@ paper figures live in `outputs/`. HOC extraction remains available for diagnosti
 and for the optional matched-seed HOC comparisons.
 
 The independent [four-length Protocol-B campaign](experiments/FRAME_LENGTH_PROTOCOL.md)
-uses `scripts/50_run_frame_length_experiment.py` for N=2048/4096/8192/16384,
-three models and five matched seeds. `scripts/51_plot_frame_length_experiment.py`
+uses `scripts/45_run_frame_length_experiment.py` for N=2048/4096/8192/16384,
+the Proposed model and five matched seeds. `scripts/46_plot_frame_length_experiment.py`
 publishes its reference-styled PDF/PNG figure to `outputs/figures/paper/` only
-after all 60 results pass validation. Numerical results and Markdown notes remain
+after all 20 results pass validation. Numerical results and Markdown notes remain
 under `outputs/results/<campaign_name>/`; no manuscript table or TeX is generated.
 
-Generate the two pilot-receiver characterization panels separately with:
-
-```powershell
-python scripts/43_plot_pilot_receiver_panels.py
-```
-
-This uses the existing coherent-pilot estimates and pilot-count summary. It writes
-`pilot_receiver_characterization_coherent_a.pdf` and
-`pilot_receiver_characterization_coherent_b.pdf` in `outputs/figures/paper/`,
-plus `pilot_receiver_snr_error.csv` in `outputs/results/practical_receiver_checks_coherent/`.
-It does not produce a combined figure. Use `--help` to override input and output paths.
+The unused pilot-characterization, confusion-matrix, pilot-weighting and
+equalization-summary entry points were removed during the manuscript cleanup.
 
 Author: Yehui. To cite the software:
 Yehui. *LEO modulation classification*, version 0.1.0 (computer software).
-Third-party implementation provenance is documented in
-[STARNet reproduction](docs/starnet_reproduction.md).
+Third-party implementation notices are retained in the model source files.
 
 ## Unified five-seed baseline comparison
 
 Complete CNN2, CNN-LSTM and IQCNet on the final Protocol A/B inputs with:
 
 ```powershell
-.\.venv-cuda\Scripts\python.exe scripts/16_run_dcft_seeds.py --protocols A B --methods cnn2 cnn_lstm_dual satellite_cnn --seeds 41 73 107 149 211 --device cuda --five-seed-report
+.\.venv-cuda\Scripts\python.exe scripts/15_run_dcft_seeds.py --protocols A B --methods cnn2 cnn_lstm_dual satellite_cnn --seeds 41 73 107 149 211 --device cuda --five-seed-report
 ```
 
 The acquisition-only campaign trains new Protocol-B checkpoints for all five seeds.
@@ -86,9 +75,9 @@ unchanged; CNN-LSTM retains its power normalization. Completed runs are skipped
 on resume. All checkpoints are selected on validation accuracy.
 
 `outputs/results/baseline_comparison/completeness.json` lists the missing cells
-in the full 7-model x 2-protocol x 5-seed comparison. Final `seed_summary.csv`,
+in the comparison of seven legacy Protocol-A models and nine default Protocol-B models, each with five seeds. Final `seed_summary.csv`,
 `paired_gains.csv` and `protocol_b_accuracy_complexity.csv` are published only
-when all 70 test results pass sample-index, label, SNR and accuracy checks.
+when all 80 test results pass sample-index, label, SNR and accuracy checks.
 Accuracy columns in this directory use percent and sample SD (`ddof=1`).
 The complexity table retains previous cost measurements, replaces accuracy with
 five-seed mean/SD, and labels the component-sum E2E latency estimate explicitly.
@@ -97,9 +86,9 @@ It does not imply a new joint timing benchmark.
 Formal Fig. 5, Fig. 6 and Table IV now default to five-seed accuracy:
 
 ```powershell
-python scripts/46_plot_paper_baseline_comparison.py
-python scripts/47_plot_protocol_b_accuracy_vs_snr.py
-python scripts/40_benchmark_paper_models.py --table-iv
+python scripts/41_plot_paper_baseline_comparison.py
+python scripts/42_plot_protocol_b_accuracy_vs_snr.py
+python scripts/37_benchmark_paper_models.py --table-iv
 ```
 
 The first two commands generate five-seed mean curves without uncertainty bands in
@@ -112,7 +101,7 @@ mean, sample SD, all five seed IDs, and a formatted mean-plus-SD column.
 parameters/MACs describe fixed architectures, and existing CPU benchmark medians
 are not five-checkpoint latency means or SDs. No single-seed accuracy override
 is accepted by the formal table entry point.
-All formal publication commands require the complete 70-result comparison.
+All formal publication commands require the complete 80-result comparison.
 Per-seed prediction records remain available in the comparison results, while
 publication figures use the aggregate across all five matched seeds.
 Protocol-B publication now reads the acquisition-only five-seed results and
@@ -144,14 +133,21 @@ an exact reproduction of the paper's original datasets/training recipe.
 No test results are used for configuration selection.
 
 ```powershell
-python scripts/16_run_dcft_seeds.py --protocols A B --methods iqformer --seeds 41 73 107 149 211 --device cuda --report
+python scripts/15_run_dcft_seeds.py --protocols A B --methods iqformer --seeds 41 73 107 149 211 --device cuda --report
 ```
 
 The runner resumes incomplete runs and skips completed runs. Final predictions
 are under `outputs/results/{exact_mixture,dcft_acquisition}/protocol_{a,b}/iqformer/`.
 `--report` is now an alias for `--five-seed-report` and publishes formal figures
-and Table IV only after all seven models have all five seeds under both protocols.
+and Table IV only after the seven legacy Protocol-A models and nine default Protocol-B models have all five seeds.
 Combined formal tables are written to `outputs/results/baseline_comparison/`;
 the older `iqformer_comparison/` summaries remain available for traceability.
-Hardware profiling is a separate explicit invocation of script 41 with input paths.
+Hardware profiling is a separate explicit invocation of script 38 with input paths.
 HOC representation ablations remain separate and unchanged.
+
+## Recent default-channel baselines
+
+STF-GCN and TLDNN extend the default comparison to nine models. See
+[implementation provenance and commands](docs/recent_baselines.md).
+The old Protocol-A comparison retains seven models. Default-channel tables
+require all nine models and five seeds. No manuscript TeX is generated.

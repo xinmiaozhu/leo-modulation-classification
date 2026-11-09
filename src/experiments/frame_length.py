@@ -22,8 +22,6 @@ MODULATIONS = ('BPSK', 'QPSK', '8PSK', '16QAM', '64QAM', '16APSK', '32APSK')
 SNR = tuple(range(-10, 21, 3))
 METHODS = {
     'proposed': ('drc_dualnet', 'configs/model/dualnet_iq_evm.yaml'),
-    'iq_only': ('drc_dualnet', 'configs/model/dualnet_iq_only.yaml'),
-    'iqformer': ('paper_iqformer', 'configs/model/paper_iqformer.yaml'),
 }
 NAME = 'frame_length_dcft_acquisition'
 
@@ -198,7 +196,7 @@ def check_orbit_approximation(name=NAME):
     output = root / 'quadratic_phase_geometry_check.csv'
     if output.exists():
         return
-    geometry = module('30_validate_leo_orbit_geometry.py')
+    geometry = module('27_validate_leo_orbit_geometry.py')
     rows = []
     for n in LENGTHS:
         for elevation in (20, 30, 35, 50, 65, 80, 90):
@@ -228,8 +226,8 @@ def run_step(command, log, marker, status_root, **status):
         result = subprocess.run(command, cwd=ROOT, stdout=out, stderr=subprocess.STDOUT, env=env)
     if result.returncode:
         # Existing Windows teardown issue: accept only freshly verified completion.
-        if (Path(command[1]).name != '12_train_model.py' or (result.returncode & 0xffffffff) != 0xC0000409
-                or not module('16_run_dcft_seeds.py').completed_training_artifacts(command, started)):
+        if (Path(command[1]).name != '11_train_model.py' or (result.returncode & 0xffffffff) != 0xC0000409
+                or not module('15_run_dcft_seeds.py').completed_training_artifacts(command, started)):
             raise RuntimeError(f'Command failed ({result.returncode}); see {log}')
     write_json(marker, dict(command=command, command_hash=identity, elapsed_s=time.time()-started,
         completed_utc=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())))
@@ -243,10 +241,10 @@ def prepare_features(n, name, device):
             '--fd0-min', '-550', '--fd0-max', '550', '--fd0-step', '25', '--device', device, '--batch-size', '64',
             '--dfrft-coarse-mu-step', setting['coarse_mu_step'], '--dfrft-fft-size', setting['fft_size'],
             '--unwrap-centered-cfo', '--no-progress', '--overwrite']),
-        ('iqcomp', [sys.executable, 'scripts/08_precompute_external_mu_hoc.py', '--raw-data', p['raw'],
+        ('iqcomp', [sys.executable, 'scripts/07_precompute_external_mu_hoc.py', '--raw-data', p['raw'],
             '--mu-feature-data', p['pilot'], '--output', p['feature'], '--fd0-key', 'pilot_fd0_hat',
             '--compensate-fd0', '--save-iq-comp', '--skip-hoc', '--skip-v-hoc', '--device', device, '--no-progress', '--overwrite']),
-        ('symbol', [sys.executable, 'scripts/10_precompute_symbol_constellation.py', '--raw-data', p['raw'],
+        ('symbol', [sys.executable, 'scripts/09_precompute_symbol_constellation.py', '--raw-data', p['raw'],
             '--mu-feature-data', p['pilot'], '--output', p['symbol'], '--fd0-key', 'pilot_fd0_hat',
             '--candidate-score-mode', 'exact_mixture', '--snr-source', 'pilot_evm', '--max-symbols', '512',
             '--no-progress', '--overwrite']),
@@ -264,7 +262,7 @@ def train_and_evaluate(n, method, seed, name, device, smoke=False):
     p = paths(n, name); model, config = METHODS[method]
     directory = p['checkpoint'] / method / f'seed_{seed}'
     output = p['result'] / method / f'seed_{seed}_test.csv'
-    train = [sys.executable, 'scripts/12_train_model.py', '--raw-data', p['raw'], '--feature-data', p['feature'],
+    train = [sys.executable, 'scripts/11_train_model.py', '--raw-data', p['raw'], '--feature-data', p['feature'],
         '--splits', p['splits'], '--model', model, '--model-config', config,
         '--train-config', 'configs/train/train_long.yaml', '--output-dir', directory,
         '--seed', seed, '--device', device, '--num-workers', '0', '--iq-source', 'comp',
@@ -280,7 +278,7 @@ def train_and_evaluate(n, method, seed, name, device, smoke=False):
         write_json(marker, dict(command_hash=identity, resumed=True))
     else:
         run_step(train, directory / 'runner.log', marker, p['root'], stage='train', n=n, method=method, seed=seed)
-    evaluate = [sys.executable, 'scripts/13_evaluate_model.py', '--checkpoint', directory / 'best.pt',
+    evaluate = [sys.executable, 'scripts/12_evaluate_model.py', '--checkpoint', directory / 'best.pt',
         '--raw-data', p['raw'], '--feature-data', p['feature'], '--splits', p['splits'], '--split', 'test',
         '--model', model, '--output', output, '--summary-output', output.with_suffix('.summary.json'),
         '--batch-size', '128', '--num-workers', '0', '--device', device, '--strict', '--load-into-memory']
@@ -313,7 +311,7 @@ def diagnostic_and_profile(n, name, device, seeds=SEEDS):
     from src.signal.modulation import get_constellation
     from src.signal.pulse_shape import rrc_filter
     p = paths(n, name)
-    helper = module('32_validate_feature_degradation.py')
+    helper = module('29_validate_feature_degradation.py')
     symbols = helper._load_symbol_helpers()
     taps = rrc_filter(beta=.35, span=8, sps=8)
     constellations = {m: get_constellation(m) for m in MODULATIONS}

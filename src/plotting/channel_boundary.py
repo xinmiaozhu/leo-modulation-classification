@@ -72,7 +72,7 @@ def aggregate_curves(neural: pd.DataFrame) -> pd.DataFrame:
 
 
 def plot_channel_boundary(neural: pd.DataFrame, output: str | Path, *, dpi: int = 600) -> Path:
-    """Use the exact main-axis typography/geometry of script 46's reference.
+    """Use the exact main-axis typography/geometry of script 41's reference.
 
     A two-column inset legend fits below the lowest curve without hiding the
     channel-mismatch plateaus. No inset zoom is needed for separated curves.

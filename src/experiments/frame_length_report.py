@@ -139,7 +139,9 @@ def publish(name=NAME):
         'Descriptor extraction uses at most 512 available payload symbols, without repeating symbols in shorter frames. '
         'These results characterize the tested duration range and do not establish a universally optimal observation length.')
     (source/'manuscript_addition.md').write_text(paragraph+'\n\nFigure caption: '+caption+'\n',encoding='utf-8')
-    write_json(source/'artifact_manifest.json',dict(formal=True,complete_cells=60,seeds=list(SEEDS),
+    write_json(source/'artifact_manifest.json',dict(formal=True,complete_cells=len(LENGTHS)*len(SEEDS)*len(METHODS),seeds=list(SEEDS),
+        evaluated_methods=list(METHODS),
+        estimator=cfg.get('estimator', 'legacy_dcft_with_coherent_refinement'),
         protocol=cfg,figure_style=style,uncertainty='Sample SD across training seeds, not test-frame SE',
         artifact_path_base='repository_root',
         artifacts=[figure.relative_to(ROOT).as_posix(),
