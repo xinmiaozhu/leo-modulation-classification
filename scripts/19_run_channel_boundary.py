@@ -112,8 +112,10 @@ def locations(out, condition):
     return directory, directory / "raw.h5", directory / "splits.npz"
 
 
-def prepare(config, out, device):
+def prepare(config, out, device, *, training_only=False):
     for name, profile in config["profiles"].items():
+        if training_only and name not in config["training_conditions"]:
+            continue
         folder, raw, splits = locations(out, name)
         power = 10 ** (np.asarray(profile["gains_db"]) / 10)
         gains = np.asarray(profile["gains_db"]) - 10 * np.log10(power.sum())
@@ -141,7 +143,7 @@ def prepare(config, out, device):
             if mode != "unequalized":
                 run_step(f"{name}_{mode}", "08_equalize_multipath_frames.py", [
                     "--raw-data", raw, "--compensated-features", iq, "--output", feature,
-                    "--mode", mode, "--channel-length", 25, "--overwrite",
+                    "--mode", mode, *([] if mode == "pilot_fir" else ["--channel-length", 25]), "--overwrite",
                 ], out, config["threads"])
             run_step(f"{name}_{mode}_symbol", "09_precompute_symbol_constellation.py", [
                 "--raw-data", raw, "--mu-feature-data", pilot, "--input-iq-feature-data", feature,
@@ -158,12 +160,12 @@ def model_arguments(folder, raw, splits, mode):
             "--num-workers", 0]
 
 
-def train(config, out, device):
+def train(config, out, device, *, receiver="unequalized"):
     for source in config["training_conditions"]:
         folder, raw, splits = locations(out, source)
         for seed in config["model_seeds"]:
             checkpoint = out / "checkpoints" / f"{source}_{seed}"
-            args = model_arguments(folder, raw, splits, "unequalized") + [
+            args = model_arguments(folder, raw, splits, receiver) + [
                 "--train-config", ROOT / "configs/train/train_default.yaml", "--output-dir", checkpoint,
                 "--seed", seed, "--device", device, "--epochs", config["epochs"],
                 "--batch-size", config["batch_size"], "--cache-iq",

@@ -1,0 +1,25 @@
+﻿{
+  "data_seed": 31027, "long_seed": 31028,
+  "seeds": [41, 73, 107, 149, 211],
+  "snr": [-10,-7,-4,-1,2,5,8,11,14,17,20],
+  "counts": {"train":200,"val":100,"static":100,"long":100},
+  "power_db": [0,-6,-10], "static": [0,3,7], "long": [0,8,24],
+  "signal": {
+    "num_symbols":1024, "samples_per_symbol":8, "sample_rate_hz":200000,
+    "carrier_frequency_hz":30000000000, "target_num_samples":8192,
+    "rrc_beta":0.35, "rrc_span":8, "channel_type":"multipath",
+    "phase_noise_std_rad":0.0001, "phase_noise_mode":"random_walk",
+    "pilot_enabled":true, "pilot_pattern":"comb", "pilot_interval_symbols":16,
+    "pilot_guard_symbols":0, "pilot_seed":2026, "pilot_modulation":"QPSK",
+    "pilot_symbol_mode":"pn", "waveform_protocol":"legacy"
+  },
+  "mu":[-8160,-180], "cfo":[-500,500], "timing":[-0.5,0.5],
+  "training":"configs/train/train_long.yaml", "draws":10000,
+  "bootstrap_seed":927,
+  "reference_differences": [
+    "Script 19 uses coherent_grid, zero CFO/timing/phase noise and batch 64 with train_default. Here use DCFT, random impairments and train_long. 94.82% is not a same-setting target.",
+    "Legacy multipath replaces flat Rician. Doppler before truncated linear convolution, phase noise then one AWGN draw before fractional delay. SNR measured before timing.",
+    "DCFT uses all pilots, frame-start CFO and negative compensation phase. Only FIR and scalar gain are cross-fitted for CD residuals.",
+    "D-C compares complete receivers. Only five paired training seeds limit uncertainty estimation."
+  ]
+}

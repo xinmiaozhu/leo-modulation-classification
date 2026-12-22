@@ -29,12 +29,13 @@ CURVES = (
 )
 
 
-def aggregate_curves(neural: pd.DataFrame) -> pd.DataFrame:
+def aggregate_curves(neural: pd.DataFrame, *, receiver: str = "unequalized") -> pd.DataFrame:
     required = {"train_condition", "test_condition", "receiver", "snr_db", "seed", "n", "accuracy"}
     missing = required.difference(neural.columns)
     if missing:
         raise ValueError(f"Missing neural result columns: {sorted(missing)}")
     data = neural.loc[neural.snr_db.astype(str) != "all"].copy()
+    data = data.loc[data.receiver == receiver]
     for key in ("snr_db", "seed", "n", "accuracy"):
         data[key] = pd.to_numeric(data[key], errors="raise")
     if not np.isfinite(data[["snr_db", "seed", "n", "accuracy"]].to_numpy()).all():
@@ -48,7 +49,7 @@ def aggregate_curves(neural: pd.DataFrame) -> pd.DataFrame:
     counts = {}
     for train, test, label, _, _, _ in CURVES:
         selected = data.loc[(data.train_condition == train) & (data.test_condition == test)
-                            & (data.receiver == "unequalized")]
+                            & (data.receiver == receiver)]
         if selected.duplicated(["seed", "snr_db"]).any():
             raise ValueError(f"Duplicate seed/SNR rows for {label}")
         if sorted(selected.snr_db.unique()) != snrs:
@@ -62,7 +63,7 @@ def aggregate_curves(neural: pd.DataFrame) -> pd.DataFrame:
                 raise ValueError("Curves must use equal test counts at each SNR.")
             counts[snr] = count
             rows.append({"train_condition": train, "test_condition": test,
-                         "receiver": "unequalized", "display_label": label,
+                         "receiver": receiver, "display_label": label,
                          "snr_db": float(snr), "model_seed_count": len(seeds),
                          "model_seeds": ",".join(str(int(seed)) for seed in seeds),
                          "test_frames_per_seed": count,
@@ -71,13 +72,14 @@ def aggregate_curves(neural: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def plot_channel_boundary(neural: pd.DataFrame, output: str | Path, *, dpi: int = 600) -> Path:
+def plot_channel_boundary(neural: pd.DataFrame, output: str | Path, *, dpi: int = 600,
+                          receiver: str = "unequalized") -> Path:
     """Use the exact main-axis typography/geometry of script 41's reference.
 
     A two-column inset legend fits below the lowest curve without hiding the
     channel-mismatch plateaus. No inset zoom is needed for separated curves.
     """
-    table = aggregate_curves(neural)
+    table = aggregate_curves(neural, receiver=receiver)
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
     with plt.rc_context():
@@ -107,7 +109,8 @@ def plot_channel_boundary(neural: pd.DataFrame, output: str | Path, *, dpi: int 
         # CropBox [0, 2.18616, 210.088, 186.769] points. Match the visible page
         # dimensions, laying out labels inside the page instead of clipping
         # a renderer-dependent tight bounding box. Font sizes stay in points.
-        page_width, page_height = 210.088 / 72, (186.769 - 2.18616) / 72
+        page_points = (202.448, 177.815) if receiver == "pilot_fir" else (210.088, 184.58284)
+        page_width, page_height = (value / 72 for value in page_points)
         fig.set_size_inches(page_width, page_height)
         fig.tight_layout(pad=.35)
         crop = Bbox.from_bounds(0, 0, page_width, page_height)
@@ -117,14 +120,16 @@ def plot_channel_boundary(neural: pd.DataFrame, output: str | Path, *, dpi: int 
     table.to_csv(output.with_suffix(".csv"), index=False)
     metadata = {
         "metric": "Neural classification accuracy; arithmetic mean across model seeds",
-        "receiver": "carrier-compensated I/Q + exact-mixture descriptor, without channel equalization",
+        "receiver": ("carrier-compensated I/Q + 9-tap pilot FIR + exact-mixture descriptor"
+                     if receiver == "pilot_fir" else
+                     "carrier-compensated I/Q + exact-mixture descriptor, without channel equalization"),
         "legend_convention": "training channel / test channel",
         "channel_names": {"Flat": "flat", "Static": "reference static multipath",
                           "Long": "unseen long-delay multipath", "Slow": "slow time-varying multipath",
                           "Fast": "fast time-varying multipath"},
         "model_seeds": table.model_seeds.iloc[0],
-        "canvas_inches": [210.088 / 72, 184.58284 / 72], "axes_width_to_height": "10:9",
-        "export_page_points": [210.088, 184.58284],
+        "canvas_inches": [page_width, page_height], "axes_width_to_height": "10:9",
+        "export_page_points": list(page_points),
         "font": "Times New Roman", "axis_label_pt": 10.,
         "x_tick_pt": 8.1, "y_tick_pt": 9., "legend_pt": 8.5,
         "style_reference": "paper_baseline_protocol_a_accuracy_vs_snr.pdf",
@@ -132,3 +137,55 @@ def plot_channel_boundary(neural: pd.DataFrame, output: str | Path, *, dpi: int 
     }
     output.with_suffix(".json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
     return output
+
+
+def plot_multipath_comparison(results: Path, output: Path, snr_db) -> None:
+    """Compare IQCDNet with and without FIR using the same frames and seeds."""
+    snr = np.asarray(snr_db, dtype=float)
+    curves = []
+    for split, label, color, marker in (
+        ("static", "Static", "red", "^"),
+        ("long", "Long", "blue", "v"),
+    ):
+        summary = pd.read_csv(results / split / "snr_summary.csv")
+        for group, equalized in (("B", False), ("D", True)):
+            rows = summary.loc[
+                (summary["metric"] == group) & (summary["snr"] != "all")
+            ].copy()
+            rows["snr"] = pd.to_numeric(rows["snr"], errors="raise")
+            rows = rows.sort_values("snr")
+            if (not np.array_equal(rows["snr"], snr) or
+                    not rows["mean"].between(0, 100).all()):
+                raise ValueError(f"Invalid SNR or accuracy values for {split}, group {group}")
+            curves.append((label, color, marker, equalized, rows["mean"]))
+
+    output.parent.mkdir(parents=True, exist_ok=True)
+    # Visible CropBox dimensions of the manuscript's Fig. 10.
+    width, height = 202.448 / 72, 177.815 / 72
+    with plt.rc_context():
+        set_ieee_trans_style()
+        fig, ax = plt.subplots(figsize=(width, height))
+        for label, color_key, marker, equalized, accuracy in curves:
+            color = IEEE_TRANS_PALETTE[color_key]
+            ax.plot(
+                snr, accuracy, label=f"{label}, FIR" if equalized else f"{label}, no FIR",
+                color=color, linestyle="-" if equalized else "--", linewidth=1.15,
+                marker=marker, markersize=3, markeredgewidth=.75,
+                markerfacecolor=color if equalized else "white",
+            )
+        ax.set(
+            xticks=snr, xlim=(snr[0] - .5, snr[-1] + .5),
+            ylim=(0, 101.5), yticks=np.arange(0, 101, 20),
+            xlabel="SNR (dB)", ylabel="Classification accuracy (%)",
+        )
+        format_ieee_axis(ax)
+        set_panel_aspect_10_9(ax)
+        boxed_legend(
+            ax, loc="lower right", ncol=2, fontsize=8.5, borderaxespad=.12,
+            columnspacing=.65, title="Test channel / Equalization", title_fontsize=8.5,
+        )
+        fig.tight_layout(pad=.35)
+        crop = Bbox.from_bounds(0, 0, width, height)
+        for extension in (".pdf", ".png"):
+            fig.savefig(output.with_suffix(extension), dpi=600, bbox_inches=crop, pad_inches=0)
+        plt.close(fig)

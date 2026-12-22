@@ -56,6 +56,7 @@ class SignalSpec:
     multipath_doppler_hz: tuple[float, ...] = ()
     phase_noise_std_rad: float = 0.0
     phase_noise_mode: str = "random_walk"
+    waveform_protocol: str = "legacy"
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -305,22 +306,31 @@ class LEOSignalGenerator:
             phase_noise_mode=spec.phase_noise_mode,
         )
 
-        y, channel_info = channel.apply(x_clean, channel_cfg)
-
         timing_offset = int(spec.timing_offset_samples)
         fractional_offset = float(spec.fractional_timing_offset_samples)
         total_timing_offset = timing_offset + fractional_offset
-        if abs(total_timing_offset) >= len(y):
+        if abs(total_timing_offset) >= len(x_clean):
             raise ValueError("timing_offset_samples must be smaller than the frame length.")
-        y = apply_fractional_delay(y, total_timing_offset)
+        fd0_frame_start = 0.0 if spec.compensate_constant_doppler else float(spec.fd0_hz)
+        if spec.waveform_protocol == "legacy":
+            y, channel_info = channel.apply(x_clean, channel_cfg)
+            y = apply_fractional_delay(y, total_timing_offset)
+            fd0_frame_start -= spec.mu_hz_per_s * total_timing_offset / spec.sample_rate_hz
+            snr_reference = "after_channel_before_timing"
+        elif spec.waveform_protocol == "waveform_first":
+            if spec.channel_type.lower() not in {"awgn", "rician"}:
+                raise ValueError("waveform_first supports AWGN and flat Rician channels.")
+            # Normalize at the same point as the historical channel, so the
+            # subsequent delay's finite-window power change is retained.
+            channel_cfg.normalize_input_power = False
+            delayed = apply_fractional_delay(normalize_power(x_clean), total_timing_offset)
+            y, channel_info = channel.apply(delayed, channel_cfg)
+            snr_reference = "after_timing_and_channel"
+        else:
+            raise ValueError(f"Unsupported waveform protocol: {spec.waveform_protocol}")
 
-        # After an integer shift, the phase law expressed in the received
-        # frame-start coordinate has the same quadratic coefficient but a
-        # different linear coefficient. This is the CFO reference recoverable
-        # by a joint timing/CFO/Doppler estimator on the shifted frame.
-        fd0_frame_start = float(
-            spec.fd0_hz - spec.mu_hz_per_s * total_timing_offset / float(spec.sample_rate_hz)
-        )
+        pilot_time = pilot_indices * spec.samples_per_symbol / spec.sample_rate_hz
+        pilot_center = float(np.mean(pilot_time)) if pilot_time.size else np.nan
 
         iq = complex_to_iq(y, layout="channel_first")
         label = self.label_of(spec.modulation)
@@ -334,6 +344,10 @@ class LEOSignalGenerator:
             "fractional_timing_offset_samples": float(fractional_offset),
             "total_timing_offset_samples": float(total_timing_offset),
             "fd0_frame_start_hz": fd0_frame_start,
+            "fd0_input_hz": float(spec.fd0_hz),
+            "pilot_nominal_center_time_s": pilot_center,
+            "fd0_nominal_pilot_center_hz": fd0_frame_start + spec.mu_hz_per_s * pilot_center,
+            "snr_reference": snr_reference,
         }
 
         return GeneratedSignal(
@@ -405,4 +419,9 @@ class LEOSignalGenerator:
             "mu": mu,
             "gamma": gamma,
             "modulation": modulation,
+            **{key: np.asarray([s.info[key] for s in samples], dtype=np.float64) for key in (
+                "fd0_input_hz", "fd0_frame_start_hz", "fd0_nominal_pilot_center_hz",
+                "pilot_nominal_center_time_s", "snr_reference_signal_power", "awgn_variance",
+            )},
+            "waveform_protocol": np.asarray([s.info["waveform_protocol"] for s in samples], dtype="S16"),
         }

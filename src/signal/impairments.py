@@ -32,7 +32,11 @@ def apply_fractional_delay(
     taps_index = np.arange(-radius, radius + 1, dtype=np.float64)
     taps = np.sinc(taps_index - fractional) * np.hamming(2 * radius + 1)
     taps /= np.sum(taps)
-    filtered = np.convolve(signal, taps.astype(np.float64), mode="same")
+    if signal.size < taps.size:
+        # NumPy's 'same' returns max(N, len(taps)), not N, for short frames.
+        filtered = np.convolve(signal, taps, mode="full")[radius:radius + signal.size]
+    else:
+        filtered = np.convolve(signal, taps, mode="same")
     shifted = np.zeros_like(filtered)
     if integer >= 0:
         if integer < len(signal):

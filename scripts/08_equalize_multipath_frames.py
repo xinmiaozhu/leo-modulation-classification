@@ -1,4 +1,4 @@
-#!/usr/bin/env python
+﻿#!/usr/bin/env python
 """Apply oracle-tap or comb-pilot LS regularized frequency-domain equalization."""
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--raw-data", required=True)
     p.add_argument("--compensated-features", required=True)
     p.add_argument("--output", required=True)
-    p.add_argument("--mode", choices=["oracle", "pilot_ls", "oracle_operator"], required=True)
+    p.add_argument("--mode", choices=["oracle", "pilot_ls", "oracle_operator", "pilot_fir"], required=True)
     p.add_argument("--channel-length", type=int, default=8)
     p.add_argument("--ridge", type=float, default=1e-2)
     p.add_argument("--equalizer-regularization", type=float, default=1e-3)
@@ -77,6 +77,44 @@ def equalize(y: np.ndarray, taps: np.ndarray, regularization: float) -> np.ndarr
     return np.fft.ifft(np.fft.fft(y, nfft) * inverse)[:n]
 
 
+def write_pilot_fir(raw_path, source, output):
+    from src.signal.pilot_fir import equalize as fit_and_apply, crossfit
+
+    temporary = output.with_suffix(".tmp")
+    with h5py.File(raw_path, "r") as raw, h5py.File(source, "r") as original, h5py.File(temporary, "w") as result:
+        iq = original["iq_comp"]
+        if iq.shape != raw["iq"].shape:
+            raise ValueError("Compensated waveforms do not align with raw frames")
+        result.attrs.update(original.attrs)
+        result.attrs["equalizer_json"] = json.dumps(dict(
+            mode="pilot_fir", taps=9, ridge=0.01, lookahead_samples=4,
+            pilot_residual="two_fold_crossfit_fir_and_gain", source=str(source)))
+        for name in original:
+            if name != "iq_comp":
+                original.copy(name, result)
+        corrected = result.create_dataset("iq_comp", shape=iq.shape, dtype=iq.dtype)
+        datasets = {name: result.create_dataset(name, shape=(len(iq),), dtype=dtype)
+                    for name, dtype in (("pilot_fir_crossfit_evm", "f8"), ("pilot_fir_rows", "i4"),
+                                        ("pilot_fir_condition", "f8"), ("pilot_fir_fallback", "i1"),
+                                        ("pilot_fir_fold_failures", "i1"))}
+        positions, pilots = raw["pilot_indices"], raw["pilot_symbols"]
+        for start in range(0, len(iq), 128):
+            batch = slice(start, start + 128)
+            waveforms, diagnostics = [], []
+            for frame, pos, target in zip(iq[batch], positions[batch], pilots[batch], strict=True):
+                eq, diag, matrix = fit_and_apply(frame, pos, target)
+                evm, failures = crossfit(matrix, target)
+                if not np.isfinite(evm):
+                    raise ValueError(f"Nonfinite held-out EVM near frame {start}")
+                waveforms.append(eq)
+                diagnostics.append((evm, diag["rows"], diag["condition"], diag["fallback"], failures))
+            corrected[batch] = np.stack(waveforms)
+            for dataset, values in zip(datasets.values(), zip(*diagnostics), strict=True):
+                dataset[batch] = values
+    temporary.replace(output)
+    print(f"Saved pilot FIR equalized frames: {output}")
+
+
 def main() -> None:
     args = parse_args()
     source = Path(args.compensated_features)
@@ -84,6 +122,9 @@ def main() -> None:
     if output.exists() and not args.overwrite:
         raise SystemExit(f"Output exists: {output}; use --overwrite to replace it.")
     output.parent.mkdir(parents=True, exist_ok=True)
+    if args.mode == "pilot_fir":
+        write_pilot_fir(args.raw_data, source, output)
+        return
     shutil.copy2(source, output)
 
     with h5py.File(args.raw_data, "r") as raw, h5py.File(output, "r+") as feature:

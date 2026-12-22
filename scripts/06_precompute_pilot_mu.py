@@ -151,17 +151,18 @@ def _estimate_dcft_cuda_batch(
     symbols = np.asarray(pilot_symbols, dtype=np.complex64)
     if frame.ndim != 3 or frame.shape[1] != 2:
         raise ValueError(f"Expected [B, 2, N] I/Q batch, got {frame.shape}.")
-    if indices.ndim != 2 or symbols.ndim != 2 or indices.shape != symbols.shape:
-        raise ValueError("CUDA hybrid path requires rectangular pilot arrays.")
+    if (indices.ndim != 2 or indices.shape != symbols.shape
+            or indices.shape[0] != frame.shape[0]):
+        raise ValueError("CUDA DCFT requires one rectangular pilot array per frame.")
 
     batch, _, length = frame.shape
     sample_indices = indices * int(config.samples_per_symbol)
     valid = (sample_indices >= 0) & (sample_indices < length) & (np.abs(symbols) > 1e-12)
     if not np.all(valid):
-        raise ValueError("CUDA hybrid path requires valid known pilot positions for every frame.")
+        raise ValueError("CUDA DCFT requires valid known pilot positions for every frame.")
     spacing = np.diff(sample_indices, axis=1)
-    if spacing.size == 0 or not np.all(spacing == spacing[0, 0]):
-        raise ValueError("CUDA hybrid path requires uniformly spaced comb pilots.")
+    if spacing.size == 0 or spacing[0, 0] <= 0 or not np.all(spacing == spacing[0, 0]):
+        raise ValueError("CUDA DCFT requires uniformly spaced, increasing comb pilot positions.")
 
     kernel = torch.as_tensor(rrc_taps[::-1].copy(), dtype=torch.float32, device=device).reshape(1, 1, -1)
     real = torch.as_tensor(frame[:, 0], dtype=torch.float32, device=device).unsqueeze(1)
@@ -206,10 +207,12 @@ def _estimate_dcft_cuda_batch(
     lifted = None
     if dcft_config.unwrap_centered_cfo:
         period = 1.0 / dt
-        if float(config.fd0_max_hz - config.fd0_min_hz) >= period:
+        if abs(float(config.fd0_max_hz - config.fd0_min_hz)) >= period:
             raise ValueError("CFO search width must be below the comb-pilot sampling rate.")
-        lifted = lower[:, :, None] + torch.remainder(frequency[None, None, :] - lower[:, :, None], period)
-        allowed = lifted <= upper[:, :, None]
+        lo = torch.minimum(lower, upper)[:, :, None]
+        hi = torch.maximum(lower, upper)[:, :, None]
+        lifted = lo + torch.remainder(frequency[None, None, :] - lo, period)
+        allowed = lifted <= hi
     flat_power = power.masked_fill(~allowed, -torch.inf).reshape(batch, -1)
     coarse_score, flat_index = torch.max(flat_power, dim=1)
     coarse_mu_index = torch.div(flat_index, fft_size, rounding_mode="floor")
@@ -471,6 +474,11 @@ def main() -> None:
                     "snr_db",
                     "fd0",
                     "fd0_frame_start",
+                    "fd0_input_hz",
+                    "fd0_frame_start_hz",
+                    "fd0_nominal_pilot_center_hz",
+                    "pilot_nominal_center_time_s",
+                    "fractional_timing_offset_samples",
                     "timing_offset_samples",
                     "label",
                     "label_names",

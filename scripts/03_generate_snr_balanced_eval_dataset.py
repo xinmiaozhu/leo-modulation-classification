@@ -92,6 +92,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--phase-noise-std-rad", type=float, default=0.0)
     p.add_argument("--phase-noise-mode", choices=["iid", "random_walk"], default="random_walk")
     p.add_argument("--channel-type", type=str, default="awgn")
+    p.add_argument("--waveform-protocol", choices=("legacy", "waveform_first"), default="legacy")
     p.add_argument("--multipath-delays", type=int, nargs="+", default=[0, 3, 7])
     p.add_argument("--multipath-gains-db", type=float, nargs="+", default=[0, -6, -10])
     p.add_argument("--multipath-doppler-hz", type=float, nargs="+", default=[])
@@ -183,10 +184,15 @@ def main() -> None:
     if not args.no_progress:
         iterator = tqdm(iterator, desc="Generating SNR-balanced dataset")
 
-    iq_list: list[np.ndarray] = []
+    iq_frames = None
     label_list: list[int] = []
     snr_list: list[float] = []
     fd0_list: list[float] = []
+    carrier_metadata = {key: [] for key in (
+        "fd0_input_hz", "fd0_frame_start_hz", "fd0_nominal_pilot_center_hz",
+        "pilot_nominal_center_time_s", "snr_reference_signal_power", "awgn_variance",
+    )}
+    flat_channel_gains: list[complex] = []
     fractional_timing_list: list[float] = []
     mu_list: list[float] = []
     gamma_list: list[float] = []
@@ -265,13 +271,19 @@ def main() -> None:
             pilot_modulation=str(args.pilot_modulation),
             pilot_symbol_mode=str(args.pilot_symbol_mode),
             pilot_seed=int(args.pilot_seed),
+            waveform_protocol=args.waveform_protocol,
         )
         sample = generator.generate(spec, channel_rng=channel_rng, noise_rng=noise_rng)
 
-        iq_list.append(sample.iq.astype(np.float32))
+        if iq_frames is None:
+            iq_frames = np.empty((total, *sample.iq.shape), dtype=np.float32)
+        iq_frames[sample_id] = sample.iq
         label_list.append(int(sample.label))
         snr_list.append(float(sample.info["snr_db"]))
         fd0_list.append(float(sample.info["fd0_hz"]))
+        for key, values in carrier_metadata.items():
+            values.append(sample.info[key])
+        flat_channel_gains.append(sample.info["flat_channel_gain"])
         fractional_timing_list.append(float(sample.info["fractional_timing_offset_samples"]))
         mu_list.append(float(sample.info["mu_hz_per_s"]))
         gamma_list.append(float(sample.info["gamma"]))
@@ -314,7 +326,9 @@ def main() -> None:
         channel_tap_valid[row, : taps.size] = np.abs(taps) > 0.0
 
     arrays = {
-        "iq": np.stack(iq_list, axis=0).astype(np.float32),
+        **{key: np.asarray(values, dtype=np.float64) for key, values in carrier_metadata.items()},
+        "flat_channel_gain": np.asarray(flat_channel_gains, dtype=np.complex128),
+        "iq": iq_frames,
         "label": np.asarray(label_list, dtype=np.int64),
         "snr_db": np.asarray(snr_list, dtype=np.float32),
         "fd0": np.asarray(fd0_list, dtype=np.float32),
@@ -358,6 +372,8 @@ def main() -> None:
         "generation_args": vars(args),
         "paired_seeds": bool(args.paired_seeds),
         "snr_convention": "per-frame received clean power / expected noise power",
+        "snr_reference": sample.info["snr_reference"],
+        "waveform_protocol": args.waveform_protocol,
         "dataset_type": "snr_balanced_split" if split_mode else "snr_balanced_eval",
         "num_samples": int(total),
         "modulations": modulations,

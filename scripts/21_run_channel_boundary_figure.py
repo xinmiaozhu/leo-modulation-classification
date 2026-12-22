@@ -22,8 +22,16 @@ def main():
     parser.add_argument('--device', default='cuda')
     parser.add_argument('--no-publish', action='store_true', help='Validate a small run without replacing paper artifacts')
     parser.add_argument('--checkpoint-source', help='Reuse a completed run; generate only test data and never train')
+    parser.add_argument('--receiver', choices=('unequalized', 'pilot_fir'), default='unequalized')
+    parser.add_argument('--train-only', action='store_true', help='Prepare the three training profiles and fit their models')
     args = parser.parse_args()
     config = json.loads(Path(args.config).read_text(encoding='utf-8'))
+    if args.receiver == 'pilot_fir':
+        config['receiver_modes'] = ['pilot_fir']
+        if args.output_dir == 'outputs/channel_boundary_flat_multipath':
+            parser.error('Use a separate --output-dir for the FIR receiver.')
+    if args.train_only and (args.checkpoint_source or config.get('evaluation_only')):
+        parser.error('--train-only requires a training configuration and no checkpoint source.')
     out = Path(args.output_dir).resolve()
     out.mkdir(parents=True, exist_ok=True)
     for name in ('logs', 'checkpoints', 'predictions'):
@@ -35,7 +43,7 @@ def main():
         checkpoint_root = Path(args.checkpoint_source).resolve()
         original = json.loads((checkpoint_root / 'manifest.json').read_text())['config']
         for key in ('profiles', 'snr_db', 'data_seed', 'model_seeds', 'training_conditions',
-                    'train_per_class_snr', 'val_per_class_snr'):
+                    'train_per_class_snr', 'val_per_class_snr', 'receiver_modes'):
             if config[key] != original[key]:
                 raise ValueError(f'Checkpoint protocol mismatch: {key}')
         if not config.get('evaluation_only'):
@@ -65,7 +73,11 @@ def main():
             'snr': 'Per-frame received-power AWGN',
             'carrier': 'Estimated common carrier, explicit CFO compensation'}, indent=2))
     try:
-        runner['prepare'](config, out, args.device)
+        runner['prepare'](config, out, args.device, training_only=args.train_only)
+        if args.train_only:
+            runner['train'](config, out, args.device, receiver=args.receiver)
+            runner['write_progress'](out, state='training_complete', receiver=args.receiver)
+            return
         reference = None
         test_labels = {}
         for condition in config['profiles']:
@@ -87,14 +99,14 @@ def main():
                     np.testing.assert_array_equal(left, right)
                 test_labels[condition] = current[1:]
         if not args.checkpoint_source:
-            runner['train'](config, out, args.device)
+            runner['train'](config, out, args.device, receiver=args.receiver)
         rows = []
         for source, target, *_ in CURVES:
             folder, raw, splits = runner['locations'](out, target)
             for seed in config['model_seeds']:
-                name = f'{source}_{seed}__{target}__unequalized'
+                name = f'{source}_{seed}__{target}__{args.receiver}'
                 output = out / 'predictions' / f'{name}.csv'
-                arguments = runner['model_arguments'](folder, raw, splits, 'unequalized') + [
+                arguments = runner['model_arguments'](folder, raw, splits, args.receiver) + [
                     '--checkpoint', checkpoint_root / 'checkpoints' / f'{source}_{seed}' / 'best.pt',
                     '--split', 'test', '--device', args.device, '--batch-size', config['batch_size'],
                     '--output', output, '--summary-output', output.with_suffix('.summary.json')]
@@ -103,14 +115,16 @@ def main():
                 np.testing.assert_array_equal(table.label, test_labels[target][0])
                 np.testing.assert_array_equal(table.snr_db, test_labels[target][1])
                 for snr, group in table.groupby('snr_db'):
-                    rows.append(dict(train_condition=source, test_condition=target, receiver='unequalized',
+                    rows.append(dict(train_condition=source, test_condition=target, receiver=args.receiver,
                         seed=seed, snr_db=snr, n=len(group), accuracy=group.correct.mean()))
         neural = pd.DataFrame(rows)
-        aggregate_curves(neural)
+        aggregate_curves(neural, receiver=args.receiver)
         neural.to_csv(out / 'neural_accuracy.csv', index=False)
         name = 'channel_boundary_representative_accuracy_vs_snr'
+        if args.receiver == 'pilot_fir':
+            name = 'channel_boundary_pilot_fir_accuracy_vs_snr'
         staged = out / f'{name}.pdf'
-        plot_channel_boundary(neural, staged)
+        plot_channel_boundary(neural, staged, receiver=args.receiver)
         metadata_path = staged.with_suffix('.json')
         metadata = json.loads(metadata_path.read_text())
         metadata.update(flat_model='Three coincident random-phase paths, relative powers [0,-6,-10] dB',

@@ -14,11 +14,21 @@ from src.plotting.channel_boundary import plot_channel_boundary
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--results", default="outputs/channel_boundary_full/neural_accuracy.csv")
-    parser.add_argument("--output", default="outputs/figures/paper/channel_boundary_representative_accuracy_vs_snr.pdf")
+    parser.add_argument("--results")
+    parser.add_argument("--output")
+    parser.add_argument("--receiver", choices=("unequalized", "pilot_fir"), default="unequalized")
     parser.add_argument("--dpi", type=int, default=600)
     args = parser.parse_args()
-    output = plot_channel_boundary(pd.read_csv(args.results), args.output, dpi=args.dpi)
+    if args.receiver == "pilot_fir":
+        results = "outputs/results/channel_boundary_pilot_fir/neural_accuracy.csv"
+        name = "channel_boundary_pilot_fir_accuracy_vs_snr"
+    else:
+        results = "outputs/channel_boundary_full/neural_accuracy.csv"
+        name = "channel_boundary_representative_accuracy_vs_snr"
+    output = plot_channel_boundary(
+        pd.read_csv(args.results or results), args.output or f"outputs/figures/paper/{name}.pdf",
+        dpi=args.dpi, receiver=args.receiver,
+    )
     print(f"Saved figure and curve data: {output}")
 
 

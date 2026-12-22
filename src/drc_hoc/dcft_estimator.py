@@ -77,7 +77,7 @@ class DCFTPilotEstimator:
         dt = float(np.median(differences))
         tolerance = max(1e-12, abs(dt) * 1e-6)
         if dt <= 0.0 or not np.all(np.abs(differences - dt) <= tolerance):
-            raise ValueError("Hybrid DFRFT acquisition requires uniformly spaced comb pilots.")
+            raise ValueError("DCFT acquisition requires uniformly spaced comb pilots.")
 
         center = float(np.mean(t))
         tau = t - center
@@ -131,7 +131,7 @@ class DCFTPilotEstimator:
         coarse_mu = float(mu_grid[best_mu_index])
         centered_cfo = float(frequency[best_frequency_index])
         if self.dcft_config.unwrap_centered_cfo:
-            lower = float(self.pilot_config.fd0_min_hz) + coarse_mu * center
+            lower = min(self.pilot_config.fd0_min_hz, self.pilot_config.fd0_max_hz) + coarse_mu * center
             centered_cfo = lower + float(np.remainder(centered_cfo - lower, 1.0 / dt))
         frame_start_cfo = centered_cfo - coarse_mu * center
         return (

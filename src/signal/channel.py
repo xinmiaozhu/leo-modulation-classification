@@ -9,7 +9,7 @@ import numpy as np
 
 from src.physics.doppler_model import DopplerModel
 from src.physics.gamma_metric import compute_gamma
-from src.utils.math_utils import add_awgn_complex, normalize_power
+from src.utils.math_utils import add_awgn_complex, db_to_linear, normalize_power
 from src.signal.impairments import apply_phase_noise
 
 
@@ -116,7 +116,8 @@ class NonStationaryLEOChannel:
         truncated = y[: len(x)]
         return (truncated, taps) if return_taps else truncated
 
-    def apply_rician(self, x: np.ndarray, k_db: float = 10.0) -> np.ndarray:
+    def apply_rician(self, x: np.ndarray, k_db: float = 10.0, *, return_gain: bool = False
+                     ) -> np.ndarray | tuple[np.ndarray, complex]:
         """Apply a flat Rician fading coefficient."""
 
         K = 10 ** (k_db / 10.0)
@@ -127,9 +128,10 @@ class NonStationaryLEOChannel:
             + 1j * self.rng.normal(0.0, 1.0 / np.sqrt(2.0))
         )
         h = los + scatter
-        return h * x
+        y = h * x
+        return (y, h) if return_gain else y
 
-    def apply(self, x: np.ndarray, config: ChannelConfig) -> tuple[np.ndarray, dict[str, float]]:
+    def apply(self, x: np.ndarray, config: ChannelConfig) -> tuple[np.ndarray, dict[str, Any]]:
         """Apply channel effects according to config.
 
         Returns:
@@ -148,12 +150,13 @@ class NonStationaryLEOChannel:
             y = self.remove_constant_doppler(y, config.fd0_hz)
 
         channel_type = config.channel_type.lower()
+        flat_gain = 1.0+0.0j if channel_type == "awgn" else complex(np.nan, np.nan)
         channel_taps = np.asarray([1.0 + 0.0j], dtype=np.complex128)
         channel_delays = np.asarray([0], dtype=np.int64)
         if channel_type == "awgn":
             pass
         elif channel_type == "rician":
-            y = self.apply_rician(y, k_db=config.rician_k_db)
+            y, flat_gain = self.apply_rician(y, k_db=config.rician_k_db, return_gain=True)
         elif channel_type == "time_varying_multipath":
             y, channel_taps = self.apply_time_varying_multipath(
                 y, config.multipath_delays, config.multipath_gains_db,
@@ -180,6 +183,7 @@ class NonStationaryLEOChannel:
             mode=str(config.phase_noise_mode),
         )
 
+        signal_power = float(np.mean(np.abs(y) ** 2))
         y = self.add_awgn(y, config.snr_db)
 
         T = len(y) / self.fs
@@ -190,6 +194,9 @@ class NonStationaryLEOChannel:
             "mu_hz_per_s": float(config.mu_hz_per_s),
             "gamma": float(gamma),
             "snr_db": float(config.snr_db),
+            "snr_reference_signal_power": signal_power,
+            "awgn_variance": float(signal_power / db_to_linear(config.snr_db)),
+            "flat_channel_gain": flat_gain,
             "sample_rate_hz": float(self.fs),
             "carrier_frequency_hz": float(self.fc),
             "observation_time_s": float(T),

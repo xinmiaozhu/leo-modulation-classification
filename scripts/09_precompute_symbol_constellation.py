@@ -256,22 +256,21 @@ def _estimate_crossfit_pilot_evm(
     return float(np.mean(np.concatenate(squared_errors))), int(sample_idx.size)
 
 
-def _extract_equalized_symbols(
-    matched: np.ndarray,
-    gain: complex,
+def payload_sample_indices(
+    num_samples: int,
     timing: int,
     sps: int,
     pilot_indices: np.ndarray,
     symbol_trim: int,
     max_symbols: int,
 ) -> np.ndarray:
-    num_symbols = len(matched) // sps
+    num_symbols = num_samples // sps
     if num_symbols <= 0:
-        return np.asarray([], dtype=np.complex128)
+        return np.asarray([], dtype=np.int64)
 
     symbol_idx = np.arange(num_symbols, dtype=np.int64)
     sample_idx = symbol_idx * sps + int(timing)
-    valid = sample_idx < len(matched)
+    valid = (sample_idx >= 0) & (sample_idx < num_samples)
     if symbol_trim > 0:
         valid &= (symbol_idx >= symbol_trim) & (symbol_idx < num_symbols - symbol_trim)
 
@@ -281,10 +280,18 @@ def _extract_equalized_symbols(
         valid &= ~is_pilot
 
     sample_idx = sample_idx[valid]
+    if max_symbols > 0 and sample_idx.size > max_symbols:
+        keep = np.linspace(0, sample_idx.size - 1, max_symbols, dtype=np.int64)
+        sample_idx = sample_idx[keep]
+    return sample_idx
+
+
+def _extract_equalized_symbols(
+    matched: np.ndarray, gain: complex, timing: int, sps: int,
+    pilot_indices: np.ndarray, symbol_trim: int, max_symbols: int,
+) -> np.ndarray:
+    sample_idx = payload_sample_indices(len(matched), timing, sps, pilot_indices, symbol_trim, max_symbols)
     symbols = matched[sample_idx] / (gain + 1e-12)
-    if max_symbols > 0 and symbols.size > max_symbols:
-        keep = np.linspace(0, symbols.size - 1, max_symbols, dtype=np.int64)
-        symbols = symbols[keep]
     return symbols.astype(np.complex128)
 
 
@@ -976,6 +983,7 @@ def main() -> None:
             if args.input_iq_feature_data
             else None
         )
+        fir_evm = input_iq.get("pilot_fir_crossfit_evm") if input_iq is not None else None
         required = ("iq", "pilot_indices", "pilot_symbols")
         missing = [key for key in required if key not in raw]
         if missing:
@@ -1133,13 +1141,15 @@ def main() -> None:
                 if best_timing < 0:
                     best_timing = 0
 
-                crossfit_pilot_evm, _ = _estimate_crossfit_pilot_evm(
-                    matched,
-                    raw["pilot_indices"][i],
-                    raw["pilot_symbols"][i],
-                    timing=best_timing,
-                    sps=sps,
-                )
+                if fir_evm is not None:
+                    crossfit_pilot_evm = float(fir_evm[i])
+                    if not np.isfinite(crossfit_pilot_evm):
+                        raise ValueError(f"Invalid held-out FIR pilot EVM at frame {i}")
+                else:
+                    crossfit_pilot_evm, _ = _estimate_crossfit_pilot_evm(
+                        matched, raw["pilot_indices"][i], raw["pilot_symbols"][i],
+                        timing=best_timing, sps=sps,
+                    )
                 # The cross-fitted estimate is the receiver-side SNR proxy.
                 # Keep the in-sample value for calibration diagnostics only.
                 pilot_evm_for_features = (
@@ -1275,7 +1285,8 @@ def main() -> None:
                     if args.pilot_snr_offset_db is not None
                     else float(-10.0 * np.log10(max(sps, 1)))
                 ),
-                "pilot_evm_estimator": "two_fold_crossfit_gain_residual",
+                "pilot_evm_estimator": ("two_fold_crossfit_fir_and_gain" if fir_evm is not None
+                                        else "two_fold_crossfit_gain_residual"),
                 "apsk_ring_penalty_lambda": args.apsk_ring_penalty_lambda,
                 "apsk_phase_weight": args.apsk_phase_weight,
                 "apsk_occupancy_weight": args.apsk_occupancy_weight,
