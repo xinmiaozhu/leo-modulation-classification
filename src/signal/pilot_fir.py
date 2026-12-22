@@ -1,30 +1,11 @@
-﻿"""Sample-spaced pilot regression after common DCFT acquisition."""
-from importlib import import_module
-
+"""Sample-spaced pilot FIR equalization of carrier-compensated I/Q."""
 import numpy as np
 
 from src.signal.pulse_shape import rrc_filter
-from src.signal.modulation import get_constellation
-from src.utils.math_utils import to_complex, complex_to_iq
-from src.drc_hoc.compensation import compensate_full_doppler
-from src.drc_hoc.dcft_estimator import DCFTPilotEstimator, DCFTConfig
-from src.drc_hoc.pilot_estimator import PilotMuEstimatorConfig
+from src.utils.math_utils import complex_to_iq, to_complex
 
-cd = import_module("scripts.09_precompute_symbol_constellation")
-MODS = ("BPSK", "QPSK", "8PSK", "16QAM", "64QAM", "16APSK", "32APSK")
-CONST = {m: get_constellation(m).astype(np.complex128) for m in MODS}
 RRC = rrc_filter(beta=.35, span=8, sps=8)
 OFFSETS = np.arange(-4, 5)
-DCFT = DCFTPilotEstimator(PilotMuEstimatorConfig(
-    fd0_min_hz=-550, fd0_max_hz=550, pilot_weighting="coherent"),
-    DCFTConfig(coarse_mu_step_hz_per_s=160, fft_size=2048))
-
-
-def compensate(iq, positions, pilots):
-    est = DCFT.estimate(iq, positions, pilots).estimate
-    x = compensate_full_doppler(to_complex(iq), 200000, est.fd0_hat_hz,
-                                est.mu_hat_hz_per_s, centered=False)
-    return complex_to_iq(x), est
 
 
 def fir(x, w):
@@ -88,22 +69,3 @@ def crossfit(matrix, pilots):
         failures += int(failed)
         errors.extend(abs(pred - targets[held]) ** 2)
     return float(np.mean(errors)), failures
-
-
-def descriptor(iq, positions, pilots, residual=None):
-    r = np.convolve(to_complex(iq), RRC, "same")
-    gains = [cd._estimate_gain_and_pilot_evm(r, positions, pilots, t, 8) for t in range(8)]
-    t = min(range(8), key=lambda i: gains[i][1])
-    if residual is None:
-        residual, _ = cd._estimate_crossfit_pilot_evm(r, positions, pilots, t, 8)
-        if not np.isfinite(residual):
-            residual = gains[t][1]
-    z = cd._extract_equalized_symbols(r, gains[t][0], t, 8, positions, 8, 0)
-    z = cd._prepare_symbols(z, True, True)
-    evm, phase = cd._score_evm_all_candidates(z, MODS, CONST, np.array([0.]))
-    features, _ = cd._evm_feature_vector(
-        evm, MODS, residual, z, CONST, phase, candidate_score_mode="exact_mixture",
-        apsk_phase_weight=1., apsk_occupancy_weight=.25)
-    if features.shape != (48,) or not np.isfinite(features).all():
-        raise ValueError("Invalid CD")
-    return features

@@ -54,6 +54,3 @@ outputs/results/*
 outputs/backups/
 outputs/review/
 *.pid
-# Regenerable multipath FIR frame caches.
-data/experiments/multipath_fir_equalization/
-data/experiments/multipath_fir_equalization_smoke/

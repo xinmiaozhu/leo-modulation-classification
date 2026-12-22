@@ -1,6 +1,6 @@
 # 脚本索引
 
-脚本保留原有先后顺序，统一连续编号为 `01`–`50`。Python 入口与 PowerShell 启动器一起编号。
+脚本保留原有先后顺序，统一连续编号为 `01`–`49`。Python 入口与 PowerShell 启动器一起编号。
 
 运行命令、动态导入、测试和实验文档已同步更新。`data/`、`outputs/` 中既有实验记录保留当时的文件名和来源哈希；查看旧命令时可用下表对应到当前名称。
 
@@ -55,6 +55,5 @@
 | [47_run_carrier_representation_ablation.py](47_run_carrier_representation_ablation.py) | `52_run_carrier_representation_ablation.py` |
 | [48_run_leave_one_elevation_out.py](48_run_leave_one_elevation_out.py) | `54_run_leave_one_elevation_out.py` |
 | [49_plot_same_frame_constellation.py](49_plot_same_frame_constellation.py) | `55_plot_same_frame_constellation.py` |
-| [50_run_multipath_fir_equalization.py](50_run_multipath_fir_equalization.py) | `50_run_multipath_fir.py` |
 
-多径 FIR 均衡实验使用 `configs/experiment/multipath_fir_equalization.json`。在项目根目录通过项目虚拟环境直接运行脚本 50。使用 `--stage status` 查看进度，默认从检查点续跑。原七组信道组合的均衡实验由脚本 22 的 `-PilotFir` 参数启动，绘图由脚本 44 的 `--receiver pilot_fir` 参数复现。缓存、检查点和结果按实验名保存在 `data/experiments`、`outputs/checkpoints` 和 `outputs/results`，正式图保存在 `outputs/figures/paper`。
+七组信道组合的均衡实验由脚本 22 的 `-PilotFir` 参数启动，使用脚本 44 的 `--receiver pilot_fir` 参数重新绘图。
