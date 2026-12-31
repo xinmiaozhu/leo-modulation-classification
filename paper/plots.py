@@ -1,6 +1,5 @@
-from pathlib import Path
-
 """Regenerate the numerical figures by their published numbers."""
+
 import sys, subprocess
 import pandas as pd
 import matplotlib
@@ -16,10 +15,6 @@ def render(root, out, curves):
             [sys.executable, "-B", "scripts/" + script, *map(str, args)], check=True
         )
 
-    import shutil
-
-    for diagram in Path("paper/diagrams").glob("*.pdf"):
-        shutil.copyfile(diagram, out / diagram.name)
     run(
         "27_validate_leo_orbit_geometry.py",
         "--output",

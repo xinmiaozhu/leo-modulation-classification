@@ -10,7 +10,7 @@ from pipeline import CFG, inputs
 from src.experiments import acquisition_paper as ap
 
 
-def independent_bounds(data, draws=None):
+def independent_bounds(data):
     """Paired stratified bootstrap with a common draw for the five seeds."""
     seed_columns = list(map(str, p.SEEDS))
     y = data.label.to_numpy()
@@ -32,17 +32,6 @@ def independent_bounds(data, draws=None):
             v, n = np.unique(delta[ix[y[ix] == lab]], return_counts=True)
             if len(v) == 1:
                 boot += 1000 * v[0]
-            elif draws is not None:
-                # Exact replicate counts from the paper environment. The multinomial
-                # sampler is version-dependent. Match the frame strata before reuse.
-                key = f"s{int(s)}c{lab}"
-                np.testing.assert_array_equal(draws[key + "freq"], n)
-                counts = draws[key]
-                assert (
-                    counts.shape == (20000, len(v))
-                    and (counts.sum(axis=1) == 1000).all()
-                )
-                boot += counts @ v
             else:
                 boot += rng.multinomial(1000, n / 1000, len(boot)) @ v
         boot *= 100 / (len(ix) * len(seed_columns))

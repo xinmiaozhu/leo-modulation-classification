@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT / "paper"))
 from src.drc_hoc.dcft_estimator import DCFTConfig, FrFTCaptureConfig
 from src.experiments import acquisition_paper, frame_length
 from src.models.drc_dualnet import DRCDualNet
-import pipeline, layout, phase, reporting, evaluate, descriptors, core, training
+import pipeline, layout, phase, reporting, evaluate, descriptors, core, training, gridtools
 
 
 def test_grid4_defaults():
@@ -36,16 +36,17 @@ def test_grid4_defaults():
 
 def test_online_widths():
     phase.init_features(pipeline.CFG["receiver"])
-    with np.load("data/iqcdnet_sample.npz") as d:
-        for i in range(0, 77, 11):
-            pi, ps = d["pilot_indices"][i], d["pilot_symbols"][i]
-            z = phase.RX.front(d["iq"][i], pi, ps)
-            all_scores = phase.RX.vector(48, z, pi, ps)
-            for n, idx in layout.COLS.items():
-                assert len(idx) == len(set(idx)) == n
-                np.testing.assert_array_equal(
-                    descriptors.vector(phase.RX, n, z, pi, ps), all_scores[idx]
-                )
+    a = SimpleNamespace(smoke=True, stamp={"holdout_seed": 12345})
+    _, d = gridtools.synthetic(a, 16)
+    for i in range(0, 77, 11):
+        pi, ps = d["pilot_indices"][i], d["pilot_symbols"][i]
+        z = phase.RX.front(d["iq"][i], pi, ps)
+        all_scores = phase.RX.vector(48, z, pi, ps)
+        for n, idx in layout.COLS.items():
+            assert len(idx) == len(set(idx)) == n
+            np.testing.assert_array_equal(
+                descriptors.vector(phase.RX, n, z, pi, ps), all_scores[idx]
+            )
 
 
 def test_peak_directions():
@@ -56,37 +57,101 @@ def test_peak_directions():
 
 
 def test_validation_selection_only():
-    t = reporting.selection()
-    assert pipeline.pick(t) == 4
-    assert t.rates.tolist() == [101, 51, 51, 26, 26, 14, 14]
-    np.testing.assert_allclose(
-        t.worst_pp.round(3), [1.486, 1.886, 1.514, 1.829, 2.286, 2.8, 4.371]
+    budget = pipeline.CFG["budget_pp"]
+    t = pd.DataFrame(
+        dict(
+            grid=[1, 2, 3],
+            fft_cost=[400, 200, 100],
+            worst_pp=[-0.1, budget, budget + 0.01],
+        )
     )
-    assert pipeline.pick(t.assign(worst_pp=[0, 0, 0, 0, 2, 3, 4])) == 5
+    assert pipeline.pick(t) == 2
+    assert pipeline.pick(t.assign(worst_pp=0)) == 3
     with pytest.raises(ValueError):
-        pipeline.pick(t.assign(worst_pp=2.001))
+        pipeline.pick(t.assign(worst_pp=budget + 0.01))
 
 
-def test_holdout_and_seed_aggregation():
-    ref = reporting.REF
-    with np.load(ref / "bootstrap.npz", allow_pickle=False) as draws:
-        t = evaluate.independent_bounds(pd.read_csv(ref / "holdout.csv.gz"), draws)
-    assert round(t[t.snr.isin(phase.CAL_SNR)].upper11_pp.max(), 2) == 1.49
-    assert round(t[t.snr == -10].upper11_pp.item(), 2) == 2.19
-    v = reporting.descriptors(ref).set_index("dim")
-    assert round(v.loc[28, "seed_sd"], 2) == 1.76
-    vi, _ = reporting.benchmarks(ref)
-    assert vi.mean_percent.round(2).tolist() == [
-        86.53,
-        85.33,
-        86.12,
-        75.75,
-        85.38,
-        81.36,
-        87.49,
-        89.77,
-    ]
-    assert round(vi.set_index("method").loc["tldnn", "sample_sd_percent"], 2) == 1.83
+def test_holdout_paired_bounds():
+    labels = np.repeat(np.arange(7), 11000)
+    frame = pd.DataFrame(
+        {"label": labels, "snr": np.tile(np.repeat(np.arange(-10, 21, 3), 1000), 7)}
+    )
+    for seed in pipeline.p.SEEDS:
+        frame[f"oracle_{seed}"] = labels
+        frame[f"actual_{seed}"] = labels
+    # One of five classifiers always misses at just one SNR. Every resample
+    # retains the same error fraction because all frames are paired.
+    frame.loc[frame.snr == -7, "actual_41"] = (frame.label + 1) % 7
+    bounds = evaluate.independent_bounds(frame)
+    expected = np.where(bounds.snr == -7, 20.0, 0.0)
+    np.testing.assert_allclose(bounds.loss_pp, expected)
+    np.testing.assert_allclose(bounds.upper11_pp, expected)
+    with pytest.raises(ValueError):
+        evaluate.independent_bounds(frame.iloc[1:])
+
+
+def test_aggregation_averages_channels_within_each_seed(tmp_path):
+    for folder in ["fir", "confirm", "fir_cpu"]:
+        (tmp_path / folder).mkdir()
+    pd.DataFrame(dict(test="all", dim=layout.DIMS, descriptor_ms=1.0)).to_csv(
+        tmp_path / "fir_cpu/latency.csv", index=False
+    )
+    for n in layout.DIMS:
+        pd.DataFrame([dict(subset="all", accuracy=80)]).to_csv(
+            tmp_path / f"fir/flat_d{n}_summary.csv", index=False
+        )
+        for i, name in enumerate(["reference", "long", "tv_fast"]):
+            row = {f"seed_{s}": 60 + 10 * i + k for k, s in enumerate(pipeline.p.SEEDS)}
+            pd.DataFrame([dict(subset="all", **row)]).to_csv(
+                tmp_path / f"confirm/{name}_d{n}_summary.csv", index=False
+            )
+    result = reporting.descriptors(tmp_path)
+    np.testing.assert_allclose(result.multipath_pct, 72.0)
+    np.testing.assert_allclose(result.seed_sd, np.std(np.arange(5), ddof=1))
+
+
+def test_benchmarks_use_current_predictions_and_timings(tmp_path):
+    folder = tmp_path / "timing"
+    folder.mkdir()
+    meta = dict(
+        method="proposed", display_label="IQCDNet", parameter_count=5, estimated_mmacs=7
+    )
+    pd.DataFrame([meta]).to_csv(folder / "table_vi_grid4.csv", index=False)
+    pd.DataFrame(dict(common_ms=[1, 2, 3], zscore_ms=1, evm28_ms=2)).to_csv(
+        folder / "component_times.csv", index=False
+    )
+    pd.DataFrame(dict(method="proposed", inference_ms=[1, 2, 6])).to_csv(
+        folder / "network_times.csv", index=False
+    )
+    data = pd.DataFrame(
+        dict(
+            frame_index=np.arange(7700),
+            label=np.repeat(np.arange(7), 1100),
+            snr_db=np.tile(np.repeat(np.arange(-10, 21, 3), 100), 7),
+        )
+    )
+    for seed in pipeline.p.SEEDS:
+        data[str(seed)] = data.label
+    data.loc[data.snr_db == -10, "41"] = (data.label + 1) % 7
+    data.to_csv(folder / "proposed_pred.csv", index=False)
+    table, curve = reporting.benchmarks(tmp_path)
+    np.testing.assert_allclose(curve.accuracy, [80] + [100] * 10)
+    np.testing.assert_allclose(table.mean_percent, curve.accuracy.mean())
+    assert table.estimated_e2e_ms.item() == 7
+
+
+def test_generated_pass_folds():
+    from src.experiments import elevation_joint as el
+
+    cfg = json.loads((ROOT / "paper/elevation/geometry.json").read_text())
+    meta = el.trajectory_metadata(cfg)
+    base = el.pass_splits(meta, cfg["seed"])
+    for angle in el.ANGLES:
+        groups = el.make_fold(base, meta, angle)
+        assert len(groups["train"]) == 4200 and len(groups["val"]) == 840
+        for subset in ("train", "val", "calibration"):
+            assert not np.any(meta["maximum_elevation_deg"][groups[subset]] == angle)
+        assert np.all(meta["maximum_elevation_deg"][groups["test"]] == angle)
 
 
 def test_fit_and_reload(tmp_path, monkeypatch):

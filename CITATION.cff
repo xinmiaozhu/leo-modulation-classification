@@ -4,7 +4,7 @@ type: software
 title: "LEO modulation classification"
 authors:
   - name: "Yehui"
-version: 0.2.1
+version: 0.3.0
 abstract: >-
   Pilot-aided carrier estimation, compensated I/Q, a 28-dimensional
   EVM and Gaussian mixture descriptor, and the IQCDNet classifier

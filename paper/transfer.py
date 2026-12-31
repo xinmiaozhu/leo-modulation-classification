@@ -147,7 +147,7 @@ def confirm(a):
 
         with h5py.File(original) as h:
             valid("pair_key" in h and seed not in h["pair_key"][:, 0], name)
-            # Reconstruct archived frames before changing the independent seed.
+            # Reconstruct the initial test frames before changing the independent seed.
             for j in ix["test"][::11000]:
                 sample = gen(name, prof, h["pair_key"][j].tolist())
                 np.testing.assert_allclose(sample.iq, h["iq"][j], rtol=1e-5, atol=2e-6)

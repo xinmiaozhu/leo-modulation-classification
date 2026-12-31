@@ -1,6 +1,0 @@
-{
-  "data/processed/leo_7mods_joint_practical_calibration.h5": "15b5a5be94579b34c0d0e4052da7de92d91229b5c3a91e31f49b56389bae0e64",
-  "data/processed/leo_7mods_joint_practical.h5": "32431d6ee77c4768b92e461a60d5c0ae949f139fe3eaf1c9d1d815513959c58f",
-  "data/splits/leo_7mods_joint_practical_calibration_splits.npz": "b897ef8b4b705e7959db259a5532e9e365a7b7d26fa335f66906b85ed256b3ee",
-  "data/splits/leo_7mods_joint_practical_splits.npz": "c71fe5d2824e1cb98b32e9eb662b9cc09cfb578f41eb12eb024f0abdc86693d7"
-}

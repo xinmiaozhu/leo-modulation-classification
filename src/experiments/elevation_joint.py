@@ -20,8 +20,9 @@ import numpy as np
 import pandas as pd
 
 from src.experiments import elevation_fixed_snr as shared
-from src.experiments.elevation_holdout import ROOT, ANGLES, SEEDS, sha, dump
-TEMPLATE = ROOT / "paper/elevation/template.h5"
+from src.experiments.elevation_holdout import ROOT, ANGLES, SEEDS, sha, dump, make_fold
+from src.experiments.frame_length import module
+from src.datasets.build_track_dataset import TrackDatasetBuildConfig, _track_snr_profile, make_orbital_mu_profile
 from src.plotting.elevation_transfer import SNR, aggregate_transfer, plot_transfer
 
 MAIN_RAW=ROOT/'data/processed/leo_7mods_joint_practical.h5'
@@ -39,13 +40,40 @@ def paths(smoke=False):
                 checkpoints=ROOT/'outputs/checkpoints'/name)
 
 
+def trajectory_metadata(geometry):
+    """Generate complete pass metadata from the orbital and balanced-SNR settings."""
+    cfg = TrackDatasetBuildConfig(**geometry)
+    angles = cfg.maximum_elevations_deg
+    tracks = cfg.tracks_per_modulation * len(cfg.modulations)
+    sizes = cfg.frames_per_track
+    ids = np.repeat(np.arange(tracks), sizes)
+    elevations = np.asarray(angles, dtype=np.float32)[ids % len(angles)]
+    profiles = [make_orbital_mu_profile(cfg, cfg.orbit_altitudes_km[0], a)[:2]
+                for a in angles]
+    pattern = np.arange(tracks) % len(angles)
+    rng = np.random.default_rng(cfg.seed)
+    return dict(
+        track_id=ids, frame_id=np.tile(np.arange(sizes), tracks),
+        label=ids // cfg.tracks_per_modulation, maximum_elevation_deg=elevations,
+        snr_db=np.concatenate([_track_snr_profile(rng, cfg, i) for i in range(tracks)]).astype("f"),
+        mu=np.stack([u for u, _ in profiles])[pattern].ravel().astype("f"),
+        frame_time_s=np.stack([t for _, t in profiles])[pattern].ravel().astype("f"),
+    )
+
+
+def pass_splits(meta, seed):
+    """Allocate five training passes and one pass per remaining role in each stratum."""
+    split = module("02_generate_track_dataset.py").track_stratified_four_way_frame_splits
+    return split(meta["label"], meta["track_id"], meta["maximum_elevation_deg"],
+                 meta["snr_db"], 5, 1, 1, 1, seed)
+
+
 def initialize(p):
     from src.drc_hoc.pilot_estimator import PilotMuEstimatorConfig
     from src.drc_hoc.dcft_estimator import DCFTConfig, DCFTPilotEstimator
     shared.initialize(dict(dataset_config=p['geometry_config'],coherent_frontend=p['pilot_config']))
     _WORK.update(protocol=p,estimator=DCFTPilotEstimator(PilotMuEstimatorConfig(**p['pilot_config']),DCFTConfig(**p['dcft'])))
-    with h5py.File(TEMPLATE) as f:
-        _WORK['meta']={k:f[k][:] for k in ('label','snr_db','mu','track_id','frame_id','frame_time_s','maximum_elevation_deg')}
+    _WORK["meta"] = trajectory_metadata(p["geometry_config"])
 
 
 def signal_spec(modulation,snr,mu,fd0,timing,p):
@@ -118,23 +146,20 @@ def build_protocol(args):
         dcft=dcft,pilot_config=pcfg,geometry_config=geometry,
         test_passes_per_class_snr=1 if args.smoke else 4,test_frame_positions=[0,12,23] if args.smoke else list(range(24)),
         main_raw=str(MAIN_RAW),main_pilot=str(MAIN_PILOT),main_pilot_sha256=sha(MAIN_PILOT),
-        trajectory_template=str(TEMPLATE),trajectory_template_sha256=sha(TEMPLATE),
         model_config_sha256=sha(MODEL),train_config_sha256=sha(TRAIN),
         source_sha256={str(f):sha(f) for f in [Path(__file__),Path(shared.__file__),ROOT/'scripts/09_precompute_symbol_constellation.py',
             ROOT/'src/drc_hoc/dcft_estimator.py',ROOT/'src/signal/signal_generator.py']},
         folds={},training_waveforms='Independent regenerated joint-impairment signals, original complete-pass roles only',
         carrier_note='Residual CFO and fractional timing sampled per frame as in the main experiment. Orbital mu follows each pass.',
         no_ideal_weights=True,calibration='Non-target passes reserved and unused for classification accuracy')
-    with h5py.File(TEMPLATE) as f:
-        labels=f['label'][:]; track=f['track_id'][:]; elevations=f['maximum_elevation_deg'][:]
+    meta = trajectory_metadata(geometry)
+    base = pass_splits(meta, geometry['seed'])
+    track = meta['track_id']
+    elevations = meta['maximum_elevation_deg']
     needed=[]
     for angle in p['angles']:
-        source_split = ROOT/'paper/elevation'/f'holdout_{angle}.npz'
-        with np.load(source_split) as f:
-            groups={k:f[k] for k in ('train','val','calibration')}
-        if args.smoke:
-            for role,ids in groups.items():
-                groups[role]=np.sort(np.concatenate([ids[track[ids]==np.unique(track[ids[labels[ids]==c]])[0]] for c in range(7)]))
+        fold = make_fold(base, meta, angle, smoke=args.smoke)
+        groups = {key: fold[key] for key in ('train', 'val', 'calibration')}
         for role,ids in groups.items():
             assert not np.any(elevations[ids]==angle)
         for a,b in itertools.combinations(groups,2): assert not np.intersect1d(track[groups[a]],track[groups[b]]).size

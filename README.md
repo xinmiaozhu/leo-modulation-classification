@@ -11,38 +11,24 @@ Run from the root of a source checkout in an isolated Python environment. Python
 ```bash
 python -m pip install -e ".[dev,paper]"
 python -m pytest tests -q
-python paper/run.py replay
+python paper/run.py smoke
 ```
 
-The last command uses the records in [paper/reference](paper/reference) and writes tables and figures to `outputs/paper/reference/`. It requires no model files or raw data. The [guide](docs/reproduction.md) identifies the quantities recomputed from predictions and those read from summaries.
+The CPU smoke test generates separate training, validation and test frames, fits one model for one epoch, reloads it and runs inference on 77 frames. It checks the pipeline only. No downloaded data or checkpoints are required.
 
-| Check | Paper run |
-|---|---:|
-| Lowest FFT cost satisfying the validation loss budget | Grid 4 |
-| Largest simultaneous upper bound on the independent grid test within the design SNRs | 1.49 pp |
-| Main test accuracy, five-seed mean ± sample SD | 89.77 ± 0.22% |
-| Trainable parameters | 93,095 |
-
-## Evaluate the saved models
-
-The source checkout includes the 77-frame sample and reference records. Model inference requires the separate weight archive. Full evaluation also requires the data archive. Supply local paths to the archives below. The installer verifies SHA-256 digests and refuses to overwrite different files.
+## Generate the inputs
 
 ```bash
-python paper/run.py install ../iqcdnet-weights.zip
-python paper/run.py smoke
-python paper/run.py install ../iqcdnet-data.tar
-python paper/run.py screen --device cpu --workers 2
-python paper/run.py main --device cpu --workers 2
+python paper/run.py generate
 ```
 
-`smoke` processes one real test frame per modulation and SNR. `screen` evaluates the seven grid candidates and Oracle compensation with five fixed Grid 3 models. `main` runs the five Grid 4 models on all 7,700 main test frames. Each starts from raw I/Q and known pilots.
+This creates the main and calibration datasets in `data/processed/` and their split indices in `data/splits/`. The runner checks class and SNR balance, split membership and independence of the carrier draws. The other experiments generate their inputs at the relevant stage.
 
 ## Train and evaluate the full experiment
 
-Use a fresh checkout with the data asset only. The complete run uses CUDA and the original [DCS-Net implementation](https://github.com/Jwy-EE/DCS-Net/blob/63e15b9b49d21e740b07fc14c6e79bdc07e751ed/models/model.py). Its source is a separate dependency. Review its terms before use.
+Start with a clean checkout. The full run includes `generate` and requires CUDA and the [DCS-Net implementation](https://github.com/Jwy-EE/DCS-Net/blob/63e15b9b49d21e740b07fc14c6e79bdc07e751ed/models/model.py). Review its terms before use.
 
 ```bash
-python paper/run.py install ../iqcdnet-data.tar
 git clone https://github.com/Jwy-EE/DCS-Net.git external/DCS-Net
 git -C external/DCS-Net checkout --detach 63e15b9b49d21e740b07fc14c6e79bdc07e751ed
 python paper/run.py all --device cuda --workers 4 --jobs 1
@@ -50,4 +36,4 @@ python paper/run.py all --device cuda --workers 4 --jobs 1
 
 The full run trains the models, generates additional evaluation frames, runs the ablations and benchmarks, and writes `outputs/paper/rerun/`. This is a large multi-stage experiment. Read the [stage map and resource notes](docs/reproduction.md) before starting. Full retraining is still under validation. A fresh fit can change the selected grid. If selection differs from Grid 4, the runner saves the measured losses and stops before fitting the default receiver.
 
-Use `paper/run.py` for the final experiments. Earlier study notes under `experiments/` and standalone scripts may use a 48-feature model or earlier grids. The original module name `DRCDualNet` remains in use for checkpoint compatibility.
+The repository contains code, configuration, tests and documentation. Datasets, checkpoints, predictions, tables and plots are generated locally and excluded from version control. The original module name `DRCDualNet` remains in use for checkpoint compatibility.

@@ -203,38 +203,33 @@ def screen(a):
     print(result.to_string(index=False))
 
 
-def main_test(a, quick=False):
+def main_test(a):
     models = load(a, "default")
-    if quick:
-        with np.load("data/iqcdnet_sample.npz", allow_pickle=False) as sample:
-            d = pd.DataFrame(
-                dict(
-                    frame_index=sample["idx"],
-                    label=sample["label"],
-                    snr_db=sample["snr_db"],
-                )
-            )
-            r = {k: sample[k] for k in ("iq", "pilot_indices", "pilot_symbols")}
-    else:
-        d, r = p.read(a, "test", "phase")
-    x, e, _ = inputs(a, r, 4)
-    pred = c.infer(a, models, x, e)
-    if quick:
-        for i in range(7):
-            y = a.rx.front(r["iq"][i], r["pilot_indices"][i], r["pilot_symbols"][i])
-            a.rx.check(y, r["pilot_indices"][i], r["pilot_symbols"][i])
-    row = c.summary(a, "iqcdnet", d, pred)
+    d, raw = p.read(a, "test", "phase")
+    x, e, _ = inputs(a, raw, 4)
+    row = c.summary(a, "iqcdnet", d, c.infer(a, models, x, e))
     print("Frames:", len(d), "Mean accuracy (%):", row.accuracy)
-    ref = (
-        pd.read_csv("paper/reference/timing/proposed_pred.csv.gz")
-        .set_index("frame_index")
-        .loc[d.frame_index]
-    )
-    np.testing.assert_array_equal(ref.label, d.label)
-    changed = [int(np.count_nonzero(pred[s] != ref[str(s)].values)) for s in a.seeds]
-    print("Prediction differences from the archived run by seed:", changed)
-    if quick and any(changed):
-        raise ValueError("Receiver replay differs from reference")
+
+
+def smoke(a):
+    """Fit one seed for one epoch on fresh frames without touching production runs."""
+    from tempfile import TemporaryDirectory
+
+    a.smoke = True
+    a.seeds = [p.SEEDS[0]]
+    with TemporaryDirectory(dir=a.dest) as tmp:
+        a.dest = Path(tmp)
+        data = {}
+        for i, key in enumerate(("train", "val", "test")):
+            a.stamp["holdout_seed"] = 83001 + i
+            d, raw = gridtools.synthetic(a, 16)
+            x, e, _ = inputs(a, raw, 4)
+            data[key] = d, x, e
+        c.fit(a, data)
+        models = load(a, a.dest.resolve())
+        d, x, e = data["test"]
+        c.summary(a, "smoke", d, c.infer(a, models, x, e))
+        print(f"Smoke test passed on {len(d)} simulated test frames.")
 
 
 def run(stage, device, workers, jobs):
@@ -278,8 +273,10 @@ def run(stage, device, workers, jobs):
                     "Review screen/table_ii.csv and the Grid 3 training inputs before refitting."
                 )
             fit_grid(a, 4)
-        elif stage in ("main", "smoke"):
-            main_test(a, stage == "smoke")
+        elif stage == "main":
+            main_test(a)
+        elif stage == "smoke":
+            smoke(a)
         elif stage == "phase":
             c.calibration(a)
         elif stage == "channel":

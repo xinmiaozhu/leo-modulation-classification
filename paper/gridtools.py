@@ -132,7 +132,7 @@ def synthetic(a, spacing):
             for k in ("pilot_indices", "pilot_symbols"):
                 raw[k] = np.tile(getattr(sample, k), (len(y), 1))
             assert np.array_equal(raw["pilot_indices"][0], np.arange(0, 1024, spacing))
-            if spacing == 16:
+            if spacing == 16 and not a.smoke:
                 with h5py.File(RAW) as h:
                     assert np.allclose(raw["pilot_symbols"][0], h["pilot_symbols"][0])
         raw["iq"][i] = sample.iq

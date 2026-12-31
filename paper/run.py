@@ -1,15 +1,10 @@
 """Reproduce the IQCDNet experiments from the repository root."""
 
 import argparse
-import hashlib
-import json
 import os
 from pathlib import Path
 import subprocess
 import sys
-import tarfile
-import zipfile
-import shutil
 
 ROOT = Path(__file__).resolve().parents[1]
 PAPER = ROOT / "paper"
@@ -53,22 +48,7 @@ STAGES = [
 ]
 
 
-def sha(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as stream:
-        for block in iter(lambda: stream.read(1048576), b""):
-            h.update(block)
-    return h.hexdigest()
-
-
-def verify_inputs():
-    for name, expected in json.loads(
-        (PAPER / "data_manifest.json").read_text()
-    ).items():
-        if not Path(name).is_file() or sha(name) != expected:
-            raise ValueError(
-                f"Install iqcdnet-data.tar before training. Missing or changed file: {name}"
-            )
+def verify_dependencies():
     import torch
 
     if not torch.cuda.is_available():
@@ -89,60 +69,6 @@ def verify_inputs():
     )
 
 
-def install(file):
-    # Only copy the expected names from a verified archive. Never overwrite a run.
-    path = Path(file).resolve()
-
-    def put(src, dest):
-        dest = Path(dest)
-        if dest.exists():
-            incoming = hashlib.sha256()
-            for block in iter(lambda: src.read(1048576), b""):
-                incoming.update(block)
-            if incoming.hexdigest() != sha(dest):
-                raise FileExistsError(dest)
-            return
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        with dest.open("xb") as out:
-            shutil.copyfileobj(src, out)
-
-    if path.suffix == ".tar":
-        if (
-            sha(path)
-            != "2ded9c5121d3410d54cb8cfdf167d3c19bffb18cc936b53cfa3cdb1300607d83"
-        ):
-            raise ValueError("Unexpected dataset archive digest")
-        with tarfile.open(path, "r:") as archive:
-            for dest, checksum in json.loads(
-                (PAPER / "data_manifest.json").read_text()
-            ).items():
-                with archive.extractfile(dest) as src:
-                    put(src, dest)
-                if sha(dest) != checksum:
-                    raise ValueError(dest)
-    else:
-        if (
-            sha(path)
-            != "9a18ab091b01f5419eeac6601ff988acb172aae5ceba61ab0c3466ed4d6cf881"
-        ):
-            raise ValueError("Unexpected weight archive digest")
-        with zipfile.ZipFile(path) as archive:
-            for grid, directory in [(3, "grid3"), (4, "default")]:
-                for seed in (41, 73, 107, 149, 211):
-                    for name in ["best.pt", "finished.json"]:
-                        with archive.open(f"weights/grid{grid}/{seed}/{name}") as src:
-                            put(
-                                src,
-                                ROOT
-                                / "outputs/results/grid4"
-                                / directory
-                                / "weights"
-                                / str(seed)
-                                / name,
-                            )
-    print("Verified and installed", path.name)
-
-
 def call(*cmd):
     subprocess.run([sys.executable, "-B", *map(str, cmd)], check=True)
 
@@ -150,9 +76,8 @@ def call(*cmd):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "stage", choices=["install", "smoke", "replay", "all", "theory", *STAGES]
+        "stage", choices=["generate", "smoke", "all", "theory", *STAGES]
     )
-    parser.add_argument("files", nargs="*")
     parser.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--jobs", type=int, default=1, help="Simultaneous seed fits")
@@ -165,14 +90,11 @@ def main():
         parser.error("Start in the repository root")
     os.environ["IQCD_WORKERS"] = str(args.workers)
     stage = args.stage
-    if stage == "install":
-        if not args.files:
-            parser.error("Supply the data archive and/or weights archive")
-        for f in args.files:
-            install(f)
+    if stage == "generate":
+        from simulate import generate
+
+        generate()
         return
-    if args.files:
-        parser.error("Only install takes filenames")
     if stage == "all":
         if args.device != "cuda":
             parser.error("Full training includes CUDA-only fine-SNR evaluation")
@@ -180,10 +102,10 @@ def main():
             parser.error("Install DCS-Net as documented first")
         if any((ROOT / "outputs/results/grid4").glob("*/weights/*/finished.json")):
             parser.error(
-                "For a fresh fit use a new checkout without installed weights. Individual stages can resume."
+                "For a fresh fit use a new checkout without existing weights. Individual stages can resume."
             )
-        verify_inputs()
-        for s in ["theory", *STAGES]:
+        verify_dependencies()
+        for s in ["generate", "theory", *STAGES]:
             call(
                 "paper/run.py",
                 s,
@@ -204,10 +126,10 @@ def main():
             "outputs/results/grid4/fresnel",
         )
         return
-    if stage in ("replay", "report"):
+    if stage == "report":
         from reporting import publish
 
-        publish(stage == "replay")
+        publish()
         return
     if stage == "fine":
         if args.device != "cuda":

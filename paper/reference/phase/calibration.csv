@@ -1,6 +1,0 @@
-seed,snr_db,n,H_star_rad,right_censored,H_lcb_bonf_rad,H_lcb_rad
-fixed_mean,-7,700,0.4,False,0.1,0.1
-fixed_mean,-4,700,0.4,False,0.2,0.2
-fixed_mean,-1,700,0.6,False,0.3,0.3
-fixed_mean,2,700,0.7,False,0.5,0.5
-fixed_mean,5,700,0.8,False,0.7,0.7

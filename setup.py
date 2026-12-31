@@ -6,7 +6,7 @@ README = ROOT / "README.md"
 
 setup(
     name="leo-drc-dualnet",
-    version="0.2.1",
+    version="0.3.0",
     description=(
         "IQCDNet dual-stream network "
         "for LEO signal recognition under high Doppler-rate dynamics."

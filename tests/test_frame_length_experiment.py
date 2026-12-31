@@ -1,5 +1,4 @@
 import importlib.util
-from pathlib import Path
 
 import h5py
 import numpy as np
@@ -87,13 +86,13 @@ def test_paper_report_rejects_smoke_and_incomplete_campaign(tmp_path,monkeypatch
     assert not (root/'paper').exists()
 
 
-def test_plot_matches_reference_export_dimensions(tmp_path):
+def test_plot_without_reference_files(tmp_path):
     # Synthetic values are used only in an isolated rendering test, never published.
-    reference=Path(__file__).resolve().parents[1]/'outputs/figures/paper/paper_baseline_protocol_a_accuracy_vs_snr.pdf'
-    if not reference.exists(): pytest.skip('Local reference artifact is unavailable')
+    reference=tmp_path/'absent.pdf'
     rows=[dict(n=n,method='proposed',snr_db=s,mean_percent=50+40/(1+np.exp(-s/3)))
           for n in campaign.LENGTHS for s in campaign.SNR]
-    plot_curves(pd.DataFrame(rows),tmp_path/'test.pdf',reference=reference)
+    info=plot_curves(pd.DataFrame(rows),tmp_path/'test.pdf',reference=reference)
+    assert info['png_pixels']==(1487,1320)
 
 
 def test_retired_scan_removed_and_calibration_helpers_remain():
