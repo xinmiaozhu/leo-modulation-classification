@@ -54,3 +54,13 @@ outputs/results/*
 outputs/backups/
 outputs/review/
 *.pid
+
+# IQCDNet paper experiments and downloaded third-party code
+data/experiments/
+external/DCS-Net/
+outputs/
+.ruff_cache/
+!paper/elevation/*.npz
+!paper/elevation/*.h5
+!data/iqcdnet_sample.npz
+!paper/reference/bootstrap.npz

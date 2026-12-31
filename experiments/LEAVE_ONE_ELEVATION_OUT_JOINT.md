@@ -1,3 +1,5 @@
+> **Legacy protocol.** This document describes an earlier experiment. Use the [IQCDNet reproduction guide](../docs/reproduction.md) for the final paper settings and stage order.
+
 # Cross-elevation transfer in the default impaired channel
 
 Script 48 now defaults to this campaign. It regenerates both training and test
@@ -49,7 +51,7 @@ normalization follows the existing receiver. No ideal-channel weight is loaded.
 ## Commands
 
 ```powershell
-Set-Location -LiteralPath 'C:\Users\yh123\OneDrive\Desktop\modulation_classification'
+# Run from the repository root.
 & '.\.venv-cuda\Scripts\python.exe' '.\scripts\48_run_leave_one_elevation_out.py' --smoke --workers 2 --device cuda --stages prepare train evaluate report
 & '.\.venv-cuda\Scripts\python.exe' '.\scripts\48_run_leave_one_elevation_out.py' --workers 6 --device cuda --stages prepare train evaluate report plot
 ```

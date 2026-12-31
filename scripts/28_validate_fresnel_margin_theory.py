@@ -1,6 +1,8 @@
 #!/usr/bin/env python
 """Validate the Fresnel attenuation formula and its finite-sample bound.
 
+Pass --replot-from outputs/fig4_g43/results to draw Fig. 4 from saved data only.
+
 This script is a deterministic theory check; it does not use train, validation,
 calibration, or test frames.  It compares the closed-form continuous response
 with the exact finite-N sum used by the manuscript and records the induced
@@ -23,27 +25,25 @@ if str(ROOT) not in sys.path:
 import numpy as np
 import pandas as pd
 
-from src.physics.gamma_metric import (
-    attenuation_near_zero_lower_bound,
-    constant_energy_iq_perturbation,
-    finite_sample_attenuation_error_bound,
-    fresnel_attenuation,
-)
-
-
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--num-samples", type=int, default=8192)
-    parser.add_argument("--gamma-max", type=float, default=8.0)
+    parser.add_argument("--gamma-max", type=float, default=43.0)
     parser.add_argument("--gamma-step", type=float, default=0.01)
     parser.add_argument("--orders", type=int, nargs="+", default=[1, 2, 4, 6])
     parser.add_argument(
         "--output-dir",
         default="outputs/results/theory/fresnel_margin",
     )
-    parser.add_argument("--waveform-validation", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--waveform-validation", action="store_true")
+    mode.add_argument("--replot-from", type=Path, metavar="RESULTS_DIR",
+                      help="Only read saved gamma 0..43 waveform CSVs; no simulation or fitting.")
     parser.add_argument("--waveform-frames", type=int, default=512)
-    parser.add_argument("--waveform-gamma-max", type=float, default=2.0)
+    parser.add_argument("--waveform-gamma-max", type=float, default=43.0)
+    parser.add_argument("--waveform-gamma-step", type=float, default=0.02,
+                        help="Uniform spacing for Fig. 4, including both endpoints.")
+    parser.add_argument("--blas-threads", type=int, default=4)
     parser.add_argument("--bootstrap-replicates", type=int, default=2000)
     parser.add_argument("--seed", type=int, default=20261103)
     parser.add_argument("--figure", default="outputs/figures/paper/fresnel_waveform_validation.pdf",
@@ -63,17 +63,180 @@ def waveform_moments(waveforms, gamma, order, rate_sign=1):
     waveforms = np.asarray(waveforms, dtype=np.complex128)
     n = waveforms.shape[1]
     u = np.arange(n, dtype=float) / n
-    phase = np.exp(1j * rate_sign * order * np.asarray(gamma)[:, None] * u**2)
-    return (waveforms**order) @ phase.T / n
+    # Limit peak memory without changing the paired frame ensemble.
+    powers = waveforms**order
+    out = np.empty((len(waveforms), len(gamma)), dtype=complex)
+    for sl in blocks(gamma):
+        phase = np.exp(1j * rate_sign * order * np.asarray(gamma)[sl, None] * u**2)
+        out[:, sl] = (powers @ phase.T) / n
+    return out
 
 
 def waveform_iq_radius(waveforms, gamma):
     """Exact energy-weighted perturbation norm, per frame; rate-sign invariant."""
     energy = np.abs(waveforms)**2
     n = energy.shape[1]
-    phase = np.asarray(gamma)[:, None] * (np.arange(n, dtype=float) / n)**2
-    squared_rotation = 4 * np.sin(phase / 2)**2
-    return np.sqrt(np.maximum(0, energy @ squared_rotation.T / energy.sum(axis=1)[:, None]))
+    u2 = (np.arange(n, dtype=float) / n)**2
+    total = energy.sum(axis=1)[:, None]
+    out = np.empty((len(waveforms), len(gamma)))
+    for sl in blocks(gamma):
+        rotations = 4 * np.sin(np.asarray(gamma)[sl, None] * u2 / 2)**2
+        out[:, sl] = np.sqrt(np.maximum(0, (energy @ rotations.T) / total))
+    return out
+
+
+def blocks(gamma):
+    for start in range(0, len(gamma), 128):
+        yield slice(start, min(start + 128, len(gamma)))
+
+
+def finite_curve(gamma, u, order):
+    return np.concatenate([np.exp(1j * order * gamma[sl, None] * u**2).mean(axis=1)
+                           for sl in blocks(gamma)])
+
+
+def plot_from_tables(args, folder):
+    """Plot saved fields only. No waveform simulation, new bootstrap or interpolation."""
+    import hashlib
+    import matplotlib as mpl
+    mpl.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.transforms import Bbox
+    from matplotlib.patches import Rectangle
+    from matplotlib import font_manager as fm
+
+    for path in (ROOT / "fonts").glob("*.ttf"):
+        fm.fontManager.addfont(str(path))
+    mpl.rcParams.update({
+        "font.family": "serif", "font.serif": ["Times New Roman", "Liberation Serif", "DejaVu Serif"],
+        "mathtext.fontset": "stix", "pdf.fonttype": 42, "ps.fonttype": 42,
+        "axes.unicode_minus": False, "axes.linewidth": 0.7, "font.size": 10.,
+        "path.simplify": False, "legend.framealpha": 1., "grid.alpha": .65})
+    paths = [folder / f"waveform_{kind}_validation.csv" for kind in ("moment", "iq")]
+    moments, iq = (pd.read_csv(p, float_precision="round_trip") for p in paths)
+    grid = iq.gamma.to_numpy()
+    if len(grid) < 2 or grid[0] != 0 or not np.all(np.diff(grid) > 0):
+        raise ValueError("Expected a strictly increasing grid starting at zero.")
+    xmax = float(grid[-1])
+    if args.replot_from and (len(grid) != 2151 or
+            not np.allclose(grid, np.linspace(0,43,2151), rtol=0, atol=1e-10)):
+        raise ValueError("Use the [0,43] CSVs with step 0.02. The old 101-point run cannot be extended by plotting.")
+    cases = [("BPSK", 2), ("QPSK", 4), ("16QAM", 4), ("16QAM", None)]
+    if len(moments) != 6 * len(grid):
+        raise ValueError("Incomplete or duplicated moment data.")
+    out = ROOT / args.figure
+    latex = out.parent / "latex"
+    latex.mkdir(exist_ok=True, parents=True)
+    panel_size = (2.65, 2.65)
+    crop = {"a": (10.5062, 13.6956, 189.355, 184.796),
+            "b": (10.5062, 13.6956, 189.111, 184.796),
+            "c": (10.5, 13.8, 189., 184.8),
+            "d": (9.75575, 13.6956, 189.111, 187.798)}
+    meta = dict(panel_inches=list(panel_size), png_dpi=600, main_gamma=[0,xmax],
+                inset_gamma=[0,xmax], gamma_points=len(grid), latex_crop_boxes_bp=crop,
+                legends="a/b/c upper right; d lower right", smoothing=False,
+                error="signed difference from Fresnel, same subtraction on both confidence limits",
+                source_sha256={p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in paths},
+                panels={})
+    output_paths = []
+    error_rows = []
+    for letter,(mod,order) in zip("abcd", cases):
+        if letter not in args.panels:
+            continue
+        is_iq = order is None
+        group = []
+        for sign in ([0] if is_iq else [1,-1]):
+            if is_iq:
+                t = iq
+                ref = t.fresnel_radius.to_numpy()
+                finite = t.finite_constant_energy_radius.to_numpy()
+                y = t.waveform_mean_radius.to_numpy()
+            else:
+                t = moments[(moments.modulation==mod) & (moments.rate_sign==sign) &
+                            (moments.moment_order==order)].sort_values("gamma")
+                ref = np.hypot(t.fresnel_real, t.fresnel_imag).to_numpy()
+                finite = np.hypot(t.finite_real, t.finite_imag).to_numpy()
+                y = t.waveform_magnitude.to_numpy()
+                np.testing.assert_allclose(y, np.hypot(t.waveform_real, t.waveform_imag), atol=1e-12, rtol=0)
+            np.testing.assert_allclose(grid, t.gamma, atol=1e-12, rtol=0)
+            lo,hi = t.ci95_low.to_numpy(), t.ci95_high.to_numpy()
+            if not np.isfinite([y,lo,hi,ref,finite]).all() or (hi<lo).any():
+                raise ValueError(f"Invalid measurements or confidence interval in panel {letter}")
+            if group:
+                np.testing.assert_allclose(ref, reference, rtol=0, atol=1e-12)
+                np.testing.assert_allclose(finite, discrete, rtol=0, atol=1e-12)
+            else:
+                reference,discrete = ref,finite
+            group.append((sign, y, lo, hi))
+            error_rows.append(pd.DataFrame(dict(panel=letter, gamma=grid, rate_sign=sign,
+                finite_minus_fresnel=finite-ref, waveform_minus_fresnel=y-ref,
+                error_ci95_low=lo-ref, error_ci95_high=hi-ref)))
+
+        fig,ax = plt.subplots(figsize=panel_size)
+        fig.subplots_adjust(left=.22, right=.958, bottom=.21, top=.96)
+        ax.set_axisbelow(True)
+        ax.grid(True, color=".72", linestyle="-.", linewidth=.4)
+        ax.tick_params(direction="out", top=False, right=False, width=.7, labelsize=9.2, length=2.5, pad=2)
+        ax.set_xlabel(r"Residual severity $\gamma$", fontsize=10.5, labelpad=3)
+        ax.set_ylabel(r"Normalized radius $r_{\rm IQ}$" if is_iq else "Normalized moment magnitude", fontsize=10.5)
+        ymax = max(.9, np.ceil(group[0][3].max()*1.05*10)/10) if is_iq else 1.05
+        ax.set(xlim=(0,xmax), ylim=(0,ymax),
+               xticks=[0,10,20,30,43] if xmax==43 else np.linspace(0,xmax,5),
+               yticks=np.linspace(0,ymax,4) if is_iq else np.arange(0,1.01,.2))
+        ax.plot(grid, reference, color="black", label="Fresnel", lw=1.15)
+        ax.plot(grid, discrete, ls="none", marker="o", color=".45", mfc="white",
+                markevery=max(1, (len(grid)-1)//9), ms=3.2, label="Finite sum")
+        # Isolate tick text and inset caption from the main grid.
+        box = [.335,.353,.62,.255] if not is_iq else [.305,.356,.65,.285]
+        ax.add_patch(Rectangle((box[0]-.179,box[1]-.074),box[2]+.218,box[3]+.149,
+                               transform=ax.transAxes,fc="white",ec="none",zorder=1.7))
+        inset = ax.inset_axes(box)
+        inset.set_title("Radius minus Fresnel" if is_iq else "Magnitude minus Fresnel",
+                        fontsize=8.4, pad=2.5)
+        inset.axhline(0, color=".68", lw=.5)
+        inset.plot(grid,discrete-reference,color=".4",lw=.60)
+        inset.tick_params(labelsize=8.2, length=2, pad=1, width=.55)
+        for edge in inset.spines.values():
+            edge.set_linewidth(.55)
+        limit = .002 if is_iq else .015
+        peaks = {}
+        for sign,y,low,high in group:
+            color,style = ("#1677C8","--") if sign < 0 else ("#D55E00","-")
+            label = "Waveform" if is_iq else ("Waveform (+)" if sign>0 else "Waveform (-)")
+            for axis,baseline,lw in [(ax,0.,.8),(inset,reference,.68)]:
+                axis.fill_between(grid,low-baseline,high-baseline,color=color,alpha=.13,lw=0)
+                axis.plot(grid,y-baseline,color=color,ls=style,lw=lw,label=label)
+            delta = np.abs(y-reference)
+            j = int(delta.argmax())
+            peaks[label] = {"max_abs_error":float(delta[j]), "gamma":float(grid[j]),
+                            "ci_half_width_at_peak":float((high[j]-low[j])/2)}
+            extent = float(np.max(np.abs([low-reference,high-reference,y-reference,discrete-reference])))
+            if extent>limit:
+                limit = float(np.ceil(1.05*extent*1000)/1000)
+        inset.set(xlim=(0,xmax),ylim=(-limit,limit),xticks=[0,20,43] if xmax==43 else [0,xmax/2,xmax],
+                  yticks=[-limit,0,limit],yticklabels=[f"-{limit:.3f}","0",f"{limit:.3f}"])
+        ax.legend(loc="lower right" if is_iq else "upper right", fontsize=8.6,frameon=True,
+                  framealpha=1,edgecolor=".75",borderpad=.25,labelspacing=.14,handlelength=1.3,
+                  handletextpad=.4,borderaxespad=.25)
+        for axis in (ax,inset):
+            assert tuple(axis.get_xlim()) == (0,xmax)
+            for line in axis.lines:
+                if line.get_label().startswith("Waveform"):
+                    np.testing.assert_array_equal(line.get_xdata(),grid)
+        meta["panels"][letter] = dict(inset_ylim=[-limit,limit],main_ylim=[0,float(ymax)],peaks=peaks)
+        path = out.with_name(f"{out.stem}_{letter}.pdf")
+        for ext in (".pdf",".png"):
+            fig.savefig(path.with_suffix(ext),dpi=600,bbox_inches=Bbox.from_bounds(0,0,*panel_size),pad_inches=0)
+        pdf = latex / f"fig4({letter}).pdf"
+        fig.savefig(pdf, dpi=600, bbox_inches=Bbox.from_extents(*(x/72 for x in crop[letter])),pad_inches=0)
+        plt.close(fig)
+        output_paths.append(path)
+        print(f"Saved {pdf.name}: {len(grid)} points, both x axes [0,{xmax:g}]",flush=True)
+    pd.concat(error_rows,ignore_index=True).to_csv(out.parent/"fig4_errors.csv",index=False)
+    (out.parent/"fig4_plot_summary.json").write_text(json.dumps(meta,indent=2)+"\n",encoding="utf-8")
+    print(f"Completed Fig. 4: {latex}", flush=True)
+    return output_paths, meta
+
 
 
 def paired_moment_bootstrap(moments, weights):
@@ -95,21 +258,26 @@ def paired_moment_bootstrap(moments, weights):
 
 
 def validate_waveforms(args, output_dir):
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
+    from src.physics.gamma_metric import constant_energy_iq_perturbation, fresnel_attenuation
     from threadpoolctl import threadpool_limits
     from src.signal.signal_generator import LEOSignalGenerator, SignalSpec
-    from src.plotting.common import set_ieee_trans_style, format_ieee_axis
 
     if args.num_samples % 8 or args.num_samples < 128:
         raise ValueError("Waveform validation requires N >= 128 and divisible by 8")
     if args.waveform_frames < 32 or args.bootstrap_replicates < 100:
         raise ValueError("Use at least 32 frames and 100 bootstrap replicates")
-    if args.waveform_gamma_max <= 0:
-        raise ValueError("--waveform-gamma-max must be positive")
+    if not (np.isfinite(args.waveform_gamma_max) and args.waveform_gamma_max > 0
+            and np.isfinite(args.waveform_gamma_step) and args.waveform_gamma_step > 0
+            and args.blas_threads > 0):
+        raise ValueError("Waveform range, step and BLAS thread count must be positive")
     n = args.num_samples
-    gamma = np.linspace(0, args.waveform_gamma_max, 101)
+    count = round(args.waveform_gamma_max / args.waveform_gamma_step)
+    if count < 1 or not np.isclose(count * args.waveform_gamma_step,
+                                   args.waveform_gamma_max, atol=1e-12, rtol=0):
+        raise ValueError("The waveform step must divide the range exactly")
+    gamma = np.linspace(0, args.waveform_gamma_max, count + 1)
+    print(f"Fig. 4: gamma=0..{gamma[-1]:g}, step={args.waveform_gamma_step}, "
+          f"{len(gamma)} points, {args.bootstrap_replicates} paired resamples", flush=True)
     u = np.arange(n, dtype=float) / n
     cases = [("BPSK", 2), ("QPSK", 4), ("16QAM", 4)]
     rng = np.random.default_rng(args.seed + 1)
@@ -117,18 +285,7 @@ def validate_waveforms(args, output_dir):
         np.full(args.waveform_frames, 1 / args.waveform_frames),
         size=args.bootstrap_replicates) / args.waveform_frames
     rows, iq_rows, metrics, configs = [], [], [], []
-    set_ieee_trans_style()
-    # Four identical square canvases fit side by side at 0.24 textwidth.
-    # Fixed page boxes preserve identical scaling when included in LaTeX.
-    panel_size = (2.65, 2.65)
-    figures, axes = [], []
-    for _ in range(4):
-        panel, axis = plt.subplots(figsize=panel_size)
-        panel.subplots_adjust(left=0.22, right=0.98, bottom=0.21, top=0.96)
-        figures.append(panel)
-        axes.append(axis)
-
-    with threadpool_limits(limits=1):
+    with threadpool_limits(limits=args.blas_threads):
         for case_index, (modulation, order) in enumerate(cases):
             spec = SignalSpec(modulation=modulation, num_symbols=n // 8,
                 samples_per_symbol=8, sample_rate_hz=200000,
@@ -142,37 +299,10 @@ def validate_waveforms(args, output_dir):
             waveforms = np.stack([gen.generate_clean_baseband(spec)[0]
                                   for _ in range(args.waveform_frames)])
             continuous = np.asarray(fresnel_attenuation(gamma, k=order))
-            finite = np.exp(1j * order * gamma[:, None] * u**2).mean(axis=1)
-            ax = axes[case_index]
-            ax.plot(gamma, np.abs(continuous), color="black", label="Fresnel", lw=1.15)
-            ax.plot(gamma, np.abs(finite), linestyle="none", marker="o", markevery=10,
-                color="0.45", markerfacecolor="white", label="Finite sum", markersize=3.2)
-            # Same inset and difference scale in all three moment panels.
-            # BPSK's inset sits above its lower-left legend, below the response.
-            inset_position = [0.16, 0.39, 0.35, 0.20] if case_index == 0 else [0.46, 0.73, 0.35, 0.20]
-            difference_ax = ax.inset_axes(inset_position)
-            difference_ax.axhline(0, color="0.4", lw=0.6)
-            difference_ax.plot(gamma, np.abs(finite)-np.abs(continuous), color="0.4", lw=0.7)
-            difference_ax.set_title("Magnitude minus Fresnel", fontsize=8.4, pad=2)
-            difference_ax.set(xlim=(0, gamma[-1]), ylim=(-0.012, 0.012),
-                xticks=[0, gamma[-1]], yticks=[-0.01, 0.01])
-            difference_ax.tick_params(labelsize=8.2, length=2, pad=1)
-            # Right-side inset ticks avoid the BPSK response below its left edge.
-            difference_ax.yaxis.tick_right()
-            for spine in difference_ax.spines.values():
-                spine.set_linewidth(0.5)
-            for sign, color, style in [(1, "#D55E00", "-"), (-1, "#1677C8", "--")]:
+            finite = finite_curve(gamma, u, order)
+            for sign in (1, -1):
                 moments = waveform_moments(waveforms, gamma, order, sign)
                 response, low, high = paired_moment_bootstrap(moments, weights)
-                ax.fill_between(gamma, low, high, color=color, alpha=0.13, linewidth=0)
-                sign_label = ('+' if sign == 1 else '-') + ('rate' if case_index == 0 else '')
-                ax.plot(gamma, np.abs(response), color=color, linestyle=style,
-                    label=f"Waveform ({sign_label})", lw=1.0)
-                if difference_ax is not None:
-                    difference_ax.plot(gamma, np.abs(response)-np.abs(continuous),
-                        color=color, linestyle=style, lw=0.85)
-                    difference_ax.fill_between(gamma, low-np.abs(continuous),
-                        high-np.abs(continuous), color=color, alpha=0.13, linewidth=0)
                 reference = continuous if sign == 1 else continuous.conj()
                 finite_signed = finite if sign == 1 else finite.conj()
                 for j, g in enumerate(gamma):
@@ -188,26 +318,14 @@ def validate_waveforms(args, output_dir):
                     max_waveform_fresnel_complex_error=float(np.max(abs(response - reference))),
                     max_waveform_fresnel_magnitude_error=float(np.max(abs(abs(response)-abs(reference)))),
                     max_ci95_width=float(np.max(high - low))))
-            ax.set_ylabel("Normalized moment magnitude", fontsize=10.5)
-            ax.set_ylim(0, 1.05)
-            ax.set_yticks(np.arange(0, 1.01, 0.2))
-
             if modulation == "16QAM":
                 radius = waveform_iq_radius(waveforms, gamma)
                 mean_radius = radius.mean(axis=0)
                 low, high = np.quantile(weights @ radius, [0.025, 0.975], axis=0)
                 continuous_radius = constant_energy_iq_perturbation(gamma)
-                finite_radius = np.sqrt(np.mean(4*np.sin(gamma[:, None]*u**2/2)**2, axis=1))
-                ax_iq = axes[3]
-                ax_iq.plot(gamma, continuous_radius, color="black", lw=1.15, label="Fresnel")
-                ax_iq.plot(gamma, finite_radius, linestyle="none", marker="o", markevery=10,
-                    color="0.45", markerfacecolor="white", markersize=3.2, label="Finite sum")
-                ax_iq.fill_between(gamma, low, high, color="#D55E00", alpha=0.13, linewidth=0)
-                ax_iq.plot(gamma, mean_radius, color="#D55E00", lw=1.0, label="Waveform")
-                ax_iq.set_ylabel(r"Normalized radius $r_{\rm IQ}$", fontsize=10.5)
-                iq_ymax = max(0.9, np.ceil(float(np.max(high))*1.05*10)/10)
-                ax_iq.set_ylim(0, iq_ymax)
-                ax_iq.set_yticks(np.linspace(0, iq_ymax, 4))
+                finite_radius = np.concatenate([
+                    np.sqrt(np.mean(4*np.sin(gamma[sl, None]*u**2/2)**2, axis=1))
+                    for sl in blocks(gamma)])
                 for j, g in enumerate(gamma):
                     iq_rows.append(dict(gamma=g, fresnel_radius=continuous_radius[j],
                         finite_constant_energy_radius=finite_radius[j],
@@ -217,37 +335,17 @@ def validate_waveforms(args, output_dir):
                 np.testing.assert_allclose(radius[:8,-1],direct,rtol=1e-12,atol=1e-12)
             print(f"Waveform validation: {modulation}, {args.waveform_frames} frames", flush=True)
 
-    for ax in axes:
-        ax.set_xlabel(r"Residual severity $\gamma$", fontsize=10.5, labelpad=3)
-        ax.set_xlim(0, gamma[-1])
-        ax.set_xticks([0, gamma[-1]/2, gamma[-1]])
-        format_ieee_axis(ax)
-        ax.tick_params(labelsize=9.2, length=2.5, pad=2)
-        legend_location = "lower right" if ax is axes[3] else "lower left"
-        ax.legend(loc=legend_location,
-            fontsize=8.6, frameon=True, framealpha=1, edgecolor="0.75",
-            borderpad=0.25, labelspacing=0.14, handlelength=1.3,
-            handletextpad=0.4, borderaxespad=0.25)
-    figure = ROOT / args.figure
-    figure.parent.mkdir(parents=True, exist_ok=True)
-    from matplotlib.transforms import Bbox
-    panel_paths = []
-    for suffix, panel in zip("abcd", figures):
-        if suffix not in args.panels:
-            plt.close(panel)
-            continue
-        path = figure.with_name(f"{figure.stem}_{suffix}.pdf")
-        for extension in (".pdf", ".png"):
-            panel.savefig(path.with_suffix(extension), dpi=600,
-                bbox_inches=Bbox.from_bounds(0, 0, *panel_size), pad_inches=0)
-        panel_paths.append(path)
-        plt.close(panel)
     pd.DataFrame(rows).to_csv(output_dir / "waveform_moment_validation.csv", index=False)
     pd.DataFrame(iq_rows).to_csv(output_dir / "waveform_iq_validation.csv", index=False)
+    panel_paths, layout = plot_from_tables(args, output_dir)
     summary = dict(seed=args.seed, frames_per_modulation=args.waveform_frames,
         bootstrap_replicates=args.bootstrap_replicates,
         bootstrap="Paired frame resampling; pointwise 95% Monte Carlo confidence intervals, not frame prediction bands",
         gamma_range=[0, args.waveform_gamma_max], gamma_points=len(gamma),
+        waveform_gamma_step=args.waveform_gamma_step, num_samples=n,
+        max_moment_magnitude_error=max(m["max_waveform_fresnel_magnitude_error"] for m in metrics),
+        max_finite_moment_complex_error=max(m["max_finite_fresnel_complex_error"] for m in metrics),
+        max_iq_radius_error=float(np.max(np.abs(mean_radius - continuous_radius))),
         moment_definition="abs(mean over frames and sample positions of x**p / mean over frames and positions of s**p)",
         iq_definition="Mean of per-frame exact normalized perturbation norms; invariant to rate sign",
         simulation="Fresh noise-free transmit waveforms, fixed PN pilots, RRC shaping, all edge samples retained; CFO zero",
@@ -255,19 +353,21 @@ def validate_waveforms(args, output_dir):
         generator="src.signal.signal_generator.LEOSignalGenerator.generate_clean_baseband",
         configs=configs, metrics=metrics,
         figures=[str(p.relative_to(ROOT)) if p.is_relative_to(ROOT) else str(p) for p in panel_paths],
-        figure_layout=dict(panel_inches=list(panel_size), png_dpi=600,
-            manuscript_layout="1 x 4, each panel at 0.24 textwidth",
-            titles=False, legends="a/b/c lower left; d lower right; all inside axes",
-            moment_ylim=[0, 1.05], iq_ylim=[0, float(iq_ymax)],
-            difference_insets="a above lower-left legend; b/c upper right; identical [-0.012, 0.012] limits; none for d",
-            inset_size_axes_fraction=[0.35, 0.20], inset_title_font_pt=8.4, inset_tick_font_pt=8.2))
+        figure_layout=layout)
+    print("Max errors (finite complex, waveform magnitude, I/Q radius):",
+          summary["max_finite_moment_complex_error"], summary["max_moment_magnitude_error"],
+          summary["max_iq_radius_error"], flush=True)
     (output_dir / "waveform_validation_summary.json").write_text(json.dumps(summary, indent=2)+"\n",encoding="utf-8")
-    for path in panel_paths:
-        print(f"Saved: {path}", flush=True)
 
 
 def main() -> None:
     args = parse_args()
+    if args.replot_from is not None:
+        plot_from_tables(args, ROOT / args.replot_from)
+        return
+    from src.physics.gamma_metric import (
+        attenuation_near_zero_lower_bound, constant_energy_iq_perturbation,
+        finite_sample_attenuation_error_bound, fresnel_attenuation)
     if args.num_samples < 2:
         raise ValueError("--num-samples must be at least 2.")
     if args.gamma_max <= 0.0 or args.gamma_step <= 0.0:

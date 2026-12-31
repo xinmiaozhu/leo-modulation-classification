@@ -143,7 +143,7 @@ def audit(p, smoke):
         assert np.all(raw['fs'][:] == 200000)
         assert pilot.attrs['pilot_estimator_type'] == 'dcft_acquisition'
         dcft = json.loads(pilot.attrs['dcft_config_json'])
-        assert dcft == dict(coarse_mu_step_hz_per_s=160., fft_size=2048, peak_exclude_bins=2, unwrap_centered_cfo=False)
+        assert dcft == dict(coarse_mu_step_hz_per_s=320., fft_size=1024, peak_exclude_bins=2, unwrap_centered_cfo=False)
         assert pilot['pilot_valid'][:].all() and main['done'][:].all()
         assert main.attrs['method'] == 'dcft_acquisition'
         assert (ROOT / main.attrs['mu_feature_data']).resolve() == PILOT
@@ -388,9 +388,9 @@ def record_cell(p, mode, rep, seed, checkpoint, reused=False, old_prediction=Non
         verified_test_indices_labels_snr=True, verified_train_statistics=True, verified_validation_best=True))
 
 
-def reuse_proposed(p, device):
+def reuse_proposed(p, device, representations=REPS):
     for seed in SEEDS:
-        for rep in REPS:
+        for rep in representations:
             checkpoint, old = original_cell(rep, seed)
             validate_checkpoint(checkpoint, p, 'proposed', rep, seed, reused=True)
             out = cell_directory(p, 'proposed', rep, seed) / 'test.csv'
@@ -562,7 +562,7 @@ def report(p):
         completed_frozen_evaluations=4*len(seeds)-len(frozen_missing), missing_frozen_evaluations=frozen_missing,
         smoke=protocol['smoke'])
     write_json(p['root'] / 'completeness.json', completion)
-    if not missing and not frozen_missing and not protocol['smoke']:
+    if not missing and not frozen_missing and not protocol['smoke'] and not os.environ.get('LEO_TABLES_ONLY'):
         write_manuscript(p, summary)
     return completion
 
@@ -601,7 +601,7 @@ def main(argv=None):
     parser.add_argument('--smoke', action='store_true')
     parser.add_argument('--device', default='cuda')
     parser.add_argument('--workers', type=int, default=4)
-    parser.add_argument('--stages', nargs='+', choices=['audit', 'features', 'reuse', 'train', 'diagnostic', 'report'])
+    parser.add_argument('--stages', nargs='+', choices=['audit', 'features', 'reuse', 'reuse_fusion', 'train', 'diagnostic', 'report'])
     args = parser.parse_args(argv)
     p = paths(args.smoke)
     p['root'].mkdir(parents=True, exist_ok=True)
@@ -622,6 +622,9 @@ def main(argv=None):
             elif stage == 'reuse':
                 assert not args.smoke
                 reuse_proposed(p, args.device)
+            elif stage == 'reuse_fusion':
+                assert not args.smoke
+                reuse_proposed(p, args.device, ('fusion',))
             elif stage == 'train': train_cells(p, args.device, args.smoke)
             elif stage == 'diagnostic': frozen_diagnostic(p, args.device, args.smoke)
             elif stage == 'report': report(p)

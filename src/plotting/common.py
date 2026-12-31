@@ -10,6 +10,34 @@ import matplotlib.pyplot as plt
 from matplotlib.transforms import Bbox
 
 
+def select_paper_font():
+    """Register project fonts for each plotting process, including subprocesses."""
+    import os
+    from matplotlib import font_manager as fm
+    folder = Path(__file__).resolve().parents[2] / 'fonts'
+    for file in sorted(folder.glob('*.ttf')):
+        fm.fontManager.addfont(str(file))
+    requested = os.environ.get('LEO_FONT')
+    for family in ([requested] if requested else ['Times New Roman', 'Liberation Serif']):
+        try:
+            for style in ('normal', 'italic'):
+                for weight in ('normal', 'bold'):
+                    spec = fm.FontProperties(family=[family], style=style, weight=weight)
+                    face = fm.get_font(fm.findfont(spec, fallback_to_default=False))
+                    if (face.family_name != family or ('Bold' in face.style_name) != (weight == 'bold')
+                            or ('Italic' in face.style_name) != (style == 'italic')):
+                        raise ValueError('Incomplete font family')
+            return family
+        except ValueError:
+            continue
+    if requested:
+        raise RuntimeError(f'Missing requested font family or style: {requested}')
+    return 'DejaVu Serif'
+
+
+PAPER_FONT = select_paper_font()
+
+
 # Shared visual language for the paper figures.  The settings intentionally
 # follow the compact, line-driven convention used by the reference AMC paper:
 # white canvas, high-contrast primary colors, outward ticks, fine dash-dot
@@ -33,7 +61,7 @@ def set_ieee_trans_style() -> None:
     plt.rcParams.update(
         {
             "font.family": "serif",
-            "font.serif": ["Times New Roman", "Times", "DejaVu Serif"],
+            "font.serif": [PAPER_FONT, "DejaVu Serif"],
             "mathtext.fontset": "stix",
             # Match the typography used by manuscript Fig. 2.
             "font.size": 10.0,

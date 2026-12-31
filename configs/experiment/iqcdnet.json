@@ -1,0 +1,154 @@
+{
+  "receiver": {
+    "raw_data": "data/processed/leo_7mods_joint_practical.h5",
+    "input_iq_feature_data": "data/features/dcft_acquisition/protocol_b_iqcomp.h5",
+    "mu_feature_data": "data/features/dcft_acquisition/protocol_b_pilot.h5",
+    "mu_key": "pilot_mu_hat",
+    "valid_key": "pilot_valid",
+    "fd0_key": "pilot_fd0_hat",
+    "sample_rate_hz": 200000,
+    "samples_per_symbol": 8,
+    "rrc_beta": 0.35,
+    "rrc_span": 8,
+    "timing_phases": [
+      0
+    ],
+    "modulations": [
+      "BPSK",
+      "QPSK",
+      "8PSK",
+      "16QAM",
+      "64QAM",
+      "16APSK",
+      "32APSK"
+    ],
+    "grid_size": 64,
+    "grid_limit": 2,
+    "image_scale": "sqrt",
+    "phase_grid_size": 1,
+    "symbol_trim": 8,
+    "max_symbols": 512,
+    "center": true,
+    "power_normalize": true,
+    "min_data_symbols": 32,
+    "complexity_penalty_lambda": 0.01,
+    "complexity_penalty_snr_threshold": -3,
+    "complexity_penalty_snr_scale": 4,
+    "snr_source": "pilot_evm",
+    "pilot_snr_offset_db": -9.030899869919436,
+    "pilot_evm_estimator": "two_fold_crossfit_gain_residual",
+    "apsk_ring_penalty_lambda": 0.012,
+    "apsk_phase_weight": 1,
+    "apsk_occupancy_weight": 0.25,
+    "candidate_score_mode": "exact_mixture"
+  },
+  "pilot": {
+    "sample_rate_hz": 200000,
+    "samples_per_symbol": 8,
+    "rrc_beta": 0.35,
+    "rrc_span": 8,
+    "timing_phases": [
+      0
+    ],
+    "mu_min": -8160,
+    "mu_max": -180,
+    "coarse_step_hz_per_s": 40,
+    "fine_radius_hz_per_s": 120,
+    "fine_step_hz_per_s": 5,
+    "fd0_min_hz": -550,
+    "fd0_max_hz": 550,
+    "fd0_step_hz": 100,
+    "fine_fd0_radius_hz": null,
+    "fine_fd0_step_hz": null,
+    "phase_only": false,
+    "pilot_weighting": "coherent",
+    "soft_weight_scale": 1,
+    "amplitude_threshold_rel": 0.35,
+    "min_pilots": 8,
+    "center_time": false
+  },
+  "dcft": {
+    "coarse_mu_step_hz_per_s": 320.0,
+    "fft_size": 1024,
+    "peak_exclude_bins": 2,
+    "unwrap_centered_cfo": false
+  },
+  "model": {
+    "feature_dim": 128,
+    "dropout": 0.2,
+    "fusion_hidden_dim": 64,
+    "fusion_type": "mlp",
+    "use_iq_stream": true,
+    "use_hoc_stream": false,
+    "use_metadata": false,
+    "use_constellation_image": false,
+    "use_evm_features": true,
+    "num_classes": 7,
+    "hoc_dim": 21,
+    "evm_dim": 28
+  },
+  "grids": [
+    [
+      80,
+      2048
+    ],
+    [
+      160,
+      2048
+    ],
+    [
+      160,
+      1024
+    ],
+    [
+      320,
+      1024
+    ],
+    [
+      320,
+      512
+    ],
+    [
+      640,
+      512
+    ],
+    [
+      640,
+      256
+    ]
+  ],
+  "budget_pp": 2,
+  "holdout_seeds": [
+    842235698828548704,
+    732815361083276800,
+    910052531828171192,
+    331034164365858836,
+    194828056755753401,
+    750017739753722258,
+    1059832640882410682,
+    695737866397099386,
+    591770600237261945,
+    193683834156133357
+  ],
+  "bootstrap_seed": 4827631,
+  "scenario": {
+    "link": "LEO Ka-band uplink",
+    "carrier_hz": 30000000000,
+    "altitude_km": 600,
+    "frame_samples": 8192,
+    "pilot_spacing_symbols": 16,
+    "pilot_modulation": "QPSK",
+    "cfo_uniform_hz": [
+      -500,
+      500
+    ],
+    "timing_uniform_samples": [
+      -0.5,
+      0.5
+    ],
+    "timing_filter": "33-tap Hamming-windowed sinc",
+    "rician_k_db": 10,
+    "wiener_increment_sd_rad": 0.0001,
+    "calibration_per_class_snr": 100
+  }
+}

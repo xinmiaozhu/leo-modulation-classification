@@ -37,7 +37,7 @@ def estimators():
     # Preserve the prior validation-selected grids; no new selection on test data.
     return dict(coherent_budget=PilotMuEstimator(replace(cfg, coarse_step_hz_per_s=120)),
                 coherent_two_stage=PilotMuEstimator(cfg), dcft_acquisition=DCFTPilotEstimator(cfg),
-                frft_acquisition=FrFTPilotEstimator(cfg, DCFTConfig(), FrFTCaptureConfig(33, 2048)))
+                frft_acquisition=FrFTPilotEstimator(cfg, DCFTConfig(), FrFTCaptureConfig(26, 1024)))
 
 def estimate_result(estimator, obs):
     result = estimator.estimate(*obs)
@@ -49,7 +49,7 @@ def estimate_test():
     with h5py.File(RAW) as raw:
         data = {k: raw[k][:] for k in ('iq', 'pilot_indices', 'pilot_symbols', 'mu', 'fd0', 'T')}
     write_json(RESULTS / 'protocol.json', dict(methods=METHODS, test_frames=len(indices),
-        coherent_steps=[120,25], frft_grid=[33,2048], selection='Previously frozen validation-selected grids; no test retuning.',
+        coherent_steps=[120,25], frft_grid=[26,1024], selection='Previously frozen validation-selected grids; no test retuning.',
         comparison='The coherent validation-tuned row is not an equal-time claim against acquisition.',
         frozen_classifier='New DCFT-acquisition-trained seed 41; frozen training normalization.'))
     rows=[]

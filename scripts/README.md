@@ -1,3 +1,5 @@
+> **Legacy protocol.** This document describes an earlier experiment. Use the [IQCDNet reproduction guide](../docs/reproduction.md) for the final paper settings and stage order.
+
 # 脚本索引
 
 脚本保留原有先后顺序，统一连续编号为 `01`–`49`。Python 入口与 PowerShell 启动器一起编号。

@@ -1,0 +1,13 @@
+mode,representation,scope,snr_db,n,mean,sample_sd,source
+no_comp,iq_only,overall,all,5,79.41818182,1.465013353,unchanged control
+no_comp,cd_only,overall,all,5,60.0,0.2971444465,unchanged control
+no_comp,fusion,overall,all,5,83.37142857,0.403914895,unchanged control
+cfo_only,iq_only,overall,all,5,79.75584416,1.463861631,Grid 4
+cfo_only,cd_only,overall,all,5,71.44675325,0.173899935,Grid 4
+cfo_only,fusion,overall,all,5,83.66493506,0.9918456536,Grid 4
+proposed,iq_only,overall,all,5,87.1038961,0.7440663122,Grid 4
+proposed,cd_only,overall,all,5,88.77922078,0.1852641898,Grid 4
+proposed,fusion,overall,all,5,89.77142857,0.2189765982,Grid 4
+oracle,iq_only,overall,all,5,88.46233766,0.4743016455,unchanged control
+oracle,cd_only,overall,all,5,89.15324675,0.2043959462,unchanged control
+oracle,fusion,overall,all,5,90.31428571,0.2266968586,unchanged control

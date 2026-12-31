@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 
 from src.plotting.channel_boundary import CURVES
-from src.plotting.common import (IEEE_TRANS_PALETTE, boxed_legend, format_ieee_axis,
+from src.plotting.common import (PAPER_FONT, IEEE_TRANS_PALETTE, boxed_legend, format_ieee_axis,
                                  set_ieee_trans_style, set_panel_aspect_10_9)
 
 SNR = tuple(range(-10, 21, 3))
@@ -89,7 +89,7 @@ def plot_transfer(runs, output, *, seeds, ymin=0, smoke=False):
     table.to_csv(output.with_suffix(".csv"), index=False)
     metadata = dict(style_reference="src/plotting/channel_boundary.py (manuscript Fig. 8)",
         canvas_inches=[page_width, page_height], export_page_points=[210.088,184.58284],
-        axes_width_to_height="10:9", font="Times New Roman", axis_label_pt=10,
+        axes_width_to_height="10:9", font=PAPER_FONT, axis_label_pt=10,
         x_tick_pt=8.1, y_tick_pt=9, legend_pt=8.5, dpi=600, y_limits=[ymin,101.5],
         inset_xlim=[-4.3,2.3], inset_ylim=[82,100.5], inset_tick_pt=6.5,
         exact_snr_db=list(SNR), styles=styles, smoke=smoke,

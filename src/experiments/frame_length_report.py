@@ -14,7 +14,7 @@ import pandas as pd
 
 from src.experiments.frame_length import (ROOT, NAME, LENGTHS, SEEDS, METHODS, SNR, paths,
     completeness, validate_predictions, write_json)
-from src.plotting.common import (IEEE_TRANS_PALETTE, set_ieee_trans_style,
+from src.plotting.common import (PAPER_FONT, IEEE_TRANS_PALETTE, set_ieee_trans_style,
     format_ieee_axis, set_panel_aspect_10_9, boxed_legend)
 
 
@@ -23,10 +23,15 @@ def plot_curves(aggregate, destination, reference=None):
     from pypdf import PdfReader
     from PIL import Image
     reference = reference or ROOT / 'outputs/figures/paper/paper_baseline_protocol_a_accuracy_vs_snr.pdf'
-    page = PdfReader(reference).pages[0]
-    pdf_size = (float(page.mediabox.width)/72, float(page.mediabox.height)/72)
-    with Image.open(reference.with_suffix('.png')) as image:
-        png_pixels = image.size
+    if reference.exists() and reference.with_suffix('.png').exists():
+        page = PdfReader(reference).pages[0]
+        pdf_size = (float(page.mediabox.width)/72, float(page.mediabox.height)/72)
+        with Image.open(reference.with_suffix('.png')) as image:
+            png_pixels = image.size
+    else:
+        # Physical dimensions of the original Protocol A exports.
+        pdf_size = (246.723712/72, 219.246589/72)
+        png_pixels = (2058, 1827)
     scale = 0.85 ** 2
     pdf_size = tuple(value * scale for value in pdf_size)
     png_pixels = tuple(round(value * scale) for value in png_pixels)
@@ -67,7 +72,7 @@ def plot_curves(aggregate, destination, reference=None):
         if image.size!=png_pixels:
             raise ValueError(f'PNG dimensions differ from scaled target: {image.size} != {png_pixels}')
     return dict(reference=str(reference),pdf_inches=pdf_size,png_pixels=png_pixels,dpi=600,
-        canvas_inches=list(canvas_size),scale=scale,inset_ylim=[80,100],font_family='Times New Roman',label_font_pt=10,legend_font_pt=8.5,
+        canvas_inches=list(canvas_size),scale=scale,inset_ylim=[80,100],font_family=PAPER_FONT,label_font_pt=10,legend_font_pt=8.5,
         x_tick_font_pt=8.1,y_tick_font_pt=9,inset_tick_font_pt=7,axes_box_aspect=.9)
 
 
@@ -121,33 +126,14 @@ def publish(name=NAME):
     pd.DataFrame(frozen).to_csv(root/'frozen_compensation_diagnostics.csv',index=False)
     figure=ROOT/'outputs/figures/paper/frame_length_protocol_b_accuracy_vs_snr.pdf'
     style=plot_curves(aggregate,figure)
-    caption=('Protocol-B test accuracy versus SNR for the proposed receiver at four observation lengths. '
-             'Each line averages five independently trained, matched-seed models; all lengths share paired source frames. '
-             'Sampling rate and pilot fraction are fixed at 200 kHz and 1/16, respectively.')
-    proposed=summary[summary.method=='proposed'].set_index('n').loc[list(LENGTHS)]
-    means=proposed.mean_percent.to_numpy()
-    deviations=proposed.sample_sd_percent.to_numpy()
-    paragraph=(f'We further evaluate observation lengths N = 2048, 4096, 8192, and 16384 under Protocol B. '
-        f'The corresponding frame durations are 10.24, 20.48, 40.96, and 81.92 ms. '
-        f'The proposed receiver achieves accuracies of '+', '.join(
-            f'{mean:.2f}% +/- {sd:.2f}%' for mean,sd in zip(means,deviations))+
-        ', respectively (mean +/- sample standard deviation across training seeds). '
-        'Each length is trained independently with the same number of source frames and five matched seeds. '
-        'Longer observations increase both pilot and payload evidence, while quadratic-phase severity grows with the squared duration. '
-        f'Increasing N from 8192 to 16384 improves mean accuracy by {means[3]-means[2]:.2f} percentage points '
-        'while doubling observation duration from 40.96 to 81.92 ms. '
-        'Descriptor extraction uses at most 512 available payload symbols, without repeating symbols in shorter frames. '
-        'These results characterize the tested duration range and do not establish a universally optimal observation length.')
-    (source/'manuscript_addition.md').write_text(paragraph+'\n\nFigure caption: '+caption+'\n',encoding='utf-8')
     write_json(source/'artifact_manifest.json',dict(formal=True,complete_cells=len(LENGTHS)*len(SEEDS)*len(METHODS),seeds=list(SEEDS),
         evaluated_methods=list(METHODS),
         estimator=cfg.get('estimator', 'legacy_dcft_with_coherent_refinement'),
         protocol=cfg,figure_style=style,uncertainty='Sample SD across training seeds, not test-frame SE',
         artifact_path_base='repository_root',
         artifacts=[figure.relative_to(ROOT).as_posix(),
-                   figure.with_suffix('.png').relative_to(ROOT).as_posix(),
-                   (source/'manuscript_addition.md').relative_to(ROOT).as_posix()]))
-    print(f'Published validated figure: {figure}; Markdown notes: {source}',flush=True)
+                   figure.with_suffix('.png').relative_to(ROOT).as_posix()]))
+    print(f'Published validated figure: {figure}',flush=True)
 
 
 def main():

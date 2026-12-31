@@ -1,3 +1,5 @@
+> **Legacy protocol.** This document describes an earlier experiment. Use the [IQCDNet reproduction guide](../docs/reproduction.md) for the final paper settings and stage order.
+
 # Four-length Protocol-B experiment
 
 The retired multi-length residual-gamma diagnostic has been removed from script 29.

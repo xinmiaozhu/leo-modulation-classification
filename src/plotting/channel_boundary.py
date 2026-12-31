@@ -11,7 +11,7 @@ from matplotlib.transforms import Bbox
 import numpy as np
 import pandas as pd
 
-from src.plotting.common import (
+from src.plotting.common import (PAPER_FONT,
     IEEE_TRANS_PALETTE, boxed_legend, format_ieee_axis,
     set_ieee_trans_style, set_panel_aspect_10_9,
 )
@@ -109,7 +109,7 @@ def plot_channel_boundary(neural: pd.DataFrame, output: str | Path, *, dpi: int 
         # CropBox [0, 2.18616, 210.088, 186.769] points. Match the visible page
         # dimensions, laying out labels inside the page instead of clipping
         # a renderer-dependent tight bounding box. Font sizes stay in points.
-        page_points = (202.448, 177.815) if receiver == "pilot_fir" else (210.088, 184.58284)
+        page_points = (210.088, 184.58284)
         page_width, page_height = (value / 72 for value in page_points)
         fig.set_size_inches(page_width, page_height)
         fig.tight_layout(pad=.35)
@@ -130,7 +130,7 @@ def plot_channel_boundary(neural: pd.DataFrame, output: str | Path, *, dpi: int 
         "model_seeds": table.model_seeds.iloc[0],
         "canvas_inches": [page_width, page_height], "axes_width_to_height": "10:9",
         "export_page_points": list(page_points),
-        "font": "Times New Roman", "axis_label_pt": 10.,
+        "font": PAPER_FONT, "axis_label_pt": 10.,
         "x_tick_pt": 8.1, "y_tick_pt": 9., "legend_pt": 8.5,
         "style_reference": "paper_baseline_protocol_a_accuracy_vs_snr.pdf",
         "display": "Seven representative curves; seed standard deviations retained in CSV, not drawn as bands",

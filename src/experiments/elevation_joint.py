@@ -20,7 +20,8 @@ import numpy as np
 import pandas as pd
 
 from src.experiments import elevation_fixed_snr as shared
-from src.experiments.elevation_holdout import ROOT, RAW as TEMPLATE, ANGLES, SEEDS, sha, dump
+from src.experiments.elevation_holdout import ROOT, ANGLES, SEEDS, sha, dump
+TEMPLATE = ROOT / "paper/elevation/template.h5"
 from src.plotting.elevation_transfer import SNR, aggregate_transfer, plot_transfer
 
 MAIN_RAW=ROOT/'data/processed/leo_7mods_joint_practical.h5'
@@ -102,19 +103,19 @@ def generate_block(task):
 def build_protocol(args):
     dest=paths(args.smoke)
     for folder in dest.values(): folder.mkdir(parents=True,exist_ok=True)
-    original=json.loads((ROOT/'outputs/results/leave_one_elevation_out/protocol.json').read_text())
+    geometry=json.loads((ROOT/'paper/elevation/geometry.json').read_text())
     with h5py.File(MAIN_RAW) as raw,h5py.File(MAIN_PILOT) as pilot:
         metadata=json.loads(raw['meta/summary_json'][()])
         if pilot.attrs['pilot_estimator_type']!='dcft_acquisition': raise ValueError('Wrong paper frontend')
         dcft=json.loads(pilot.attrs['dcft_config_json'])
         pcfg=json.loads(pilot.attrs['pilot_mu_config_json'])
-        assert dcft==dict(coarse_mu_step_hz_per_s=160.,fft_size=2048,peak_exclude_bins=2,unwrap_centered_cfo=False)
+        assert dcft==dict(coarse_mu_step_hz_per_s=320.,fft_size=1024,peak_exclude_bins=2,unwrap_centered_cfo=False)
         assert metadata['impairments']==dict(fd0_range_hz=[-500.,500.],fractional_timing_range_samples=[-.5,.5],
             channel_type='rician',rician_k_db=10.,phase_noise_std_rad=.0001,phase_noise_mode='random_walk')
         assert raw['iq'].shape[1:]==(2,8192) and np.all(raw['fs'][:]==200000)
     p=dict(version=1,smoke=args.smoke,data_seed=DATA_SEED,angles=[90] if args.smoke else list(ANGLES),
         seeds=[41] if args.smoke else list(SEEDS),snr_db=list(SNR),impairments=metadata['impairments'],
-        dcft=dcft,pilot_config=pcfg,geometry_config=original['input_audit']['dataset_config'],
+        dcft=dcft,pilot_config=pcfg,geometry_config=geometry,
         test_passes_per_class_snr=1 if args.smoke else 4,test_frame_positions=[0,12,23] if args.smoke else list(range(24)),
         main_raw=str(MAIN_RAW),main_pilot=str(MAIN_PILOT),main_pilot_sha256=sha(MAIN_PILOT),
         trajectory_template=str(TEMPLATE),trajectory_template_sha256=sha(TEMPLATE),
@@ -128,8 +129,8 @@ def build_protocol(args):
         labels=f['label'][:]; track=f['track_id'][:]; elevations=f['maximum_elevation_deg'][:]
     needed=[]
     for angle in p['angles']:
-        old=original['folds'][str(angle)]
-        with np.load(old['splits']) as f:
+        source_split = ROOT/'paper/elevation'/f'holdout_{angle}.npz'
+        with np.load(source_split) as f:
             groups={k:f[k] for k in ('train','val','calibration')}
         if args.smoke:
             for role,ids in groups.items():

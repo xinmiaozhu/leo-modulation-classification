@@ -88,8 +88,8 @@ def parse_args() -> argparse.Namespace:
         default="dcft_acquisition",
         help="DCFT acquisition (default); dfrft_only is a legacy alias. coherent_grid selects the coherent baseline.",
     )
-    p.add_argument("--dfrft-coarse-mu-step", type=float, default=160.0)
-    p.add_argument("--dfrft-fft-size", type=int, default=2048)
+    p.add_argument("--dfrft-coarse-mu-step", type=float, default=320.0)
+    p.add_argument("--dfrft-fft-size", type=int, default=1024)
     p.add_argument("--unwrap-centered-cfo", action="store_true",
                    help="Lift comb-pilot FFT frequencies into the bounded frame-start CFO interval (long frames).")
     args = p.parse_args()

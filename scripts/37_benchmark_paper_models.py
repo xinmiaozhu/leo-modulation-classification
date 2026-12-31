@@ -493,7 +493,7 @@ def main() -> None:
                 pilot_weighting="coherent",
                 min_pilots=8,
             ),
-            DCFTConfig(coarse_mu_step_hz_per_s=160.0, fft_size=2048,
+            DCFTConfig(coarse_mu_step_hz_per_s=320.0, fft_size=1024,
             ),
         )
     else:

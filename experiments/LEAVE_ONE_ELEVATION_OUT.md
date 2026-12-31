@@ -1,3 +1,5 @@
+> **Legacy protocol.** This document describes an earlier experiment. Use the [IQCDNet reproduction guide](../docs/reproduction.md) for the final paper settings and stage order.
+
 # Controlled trajectory leave-one-elevation-out campaign
 
 This document records the historical controlled-AWGN design. Its fixed-SNR data,

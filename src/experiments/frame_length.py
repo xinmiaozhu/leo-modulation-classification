@@ -55,7 +55,7 @@ def frontend_settings(n):
     # Preserve at least the paper resolution; long-frame phase quantization
     # is held constant by scaling rate and CFO steps with T^-2 and T^-1.
     ratio = max(1.0, n / 8192)
-    return dict(coarse_mu_step=160 / ratio**2, fft_size=int(2048 * ratio),
+    return dict(coarse_mu_step=320 / ratio**2, fft_size=int(1024 * ratio),
                 unwrap_centered_cfo=True)
 
 

@@ -1,3 +1,5 @@
+> **Legacy protocol.** This document describes an earlier experiment. Use the [IQCDNet reproduction guide](../docs/reproduction.md) for the final paper settings and stage order.
+
 # Protocol B carrier compensation x input representation
 
 The entry point is `scripts/47_run_carrier_representation_ablation.py`.

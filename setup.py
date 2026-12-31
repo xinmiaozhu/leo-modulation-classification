@@ -6,9 +6,9 @@ README = ROOT / "README.md"
 
 setup(
     name="leo-drc-dualnet",
-    version="0.1.0",
+    version="0.2.1",
     description=(
-        "Reliability-aware physics-guided dual-stream network "
+        "IQCDNet dual-stream network "
         "for LEO signal recognition under high Doppler-rate dynamics."
     ),
     long_description=README.read_text(encoding="utf-8") if README.exists() else "",
@@ -19,6 +19,7 @@ setup(
     include_package_data=True,
     install_requires=[
         "numpy>=1.23",
+        "threadpoolctl>=3.1",
         "scipy>=1.10",
         "pandas>=1.5",
         "scikit-learn>=1.2",

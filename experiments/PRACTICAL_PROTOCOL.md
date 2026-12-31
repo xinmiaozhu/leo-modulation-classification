@@ -1,3 +1,5 @@
+> **Legacy protocol.** This document describes an earlier experiment. Use the [IQCDNet reproduction guide](../docs/reproduction.md) for the final paper settings and stage order.
+
 # Practical-extension protocol
 
 The receiver uses DCFT acquisition without a post-acquisition search. See

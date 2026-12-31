@@ -1,0 +1,9 @@
+method,method_id,display_label,parameter_count,estimated_mmacs
+mcnet,C1,MCNet,120071,89.87136
+satellite_cnn,C2,IQCNet,39687,83.440896
+iqformer,C3,IQFormer,355173,2850.38592
+starnet,C4,STARNet,14884,80.743936
+stfgcn,C5,STF-GCN,373949,1832.108032
+tldnn,C6,TLDNN,280199,187.238144
+dcs_comp,C7,DCS-Net,136647,371.00288
+proposed,Proposed,IQCDNet,93095,96.00064

@@ -1,3 +1,5 @@
+> **Legacy protocol.** This document describes an earlier experiment. Use the [IQCDNet reproduction guide](../docs/reproduction.md) for the final paper settings and stage order.
+
 # 信道边界三组对照：已完成的小样本结果
 
 本轮完成七种信道、三种接收处理、三种训练分布的实验；GPU 部分包含

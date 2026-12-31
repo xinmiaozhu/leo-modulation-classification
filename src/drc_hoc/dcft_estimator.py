@@ -19,8 +19,8 @@ from .pilot_estimator import PilotMuEstimator, PilotMuEstimatorConfig, PilotMuRe
 
 @dataclass
 class DCFTConfig:
-    coarse_mu_step_hz_per_s: float = 160.0
-    fft_size: int = 2048
+    coarse_mu_step_hz_per_s: float = 320.0
+    fft_size: int = 1024
     peak_exclude_bins: int = 2
     unwrap_centered_cfo: bool = False
 
@@ -189,7 +189,7 @@ class DCFTPilotEstimator:
 
 @dataclass
 class FrFTCaptureConfig:
-    angle_count: int = 65
+    angle_count: int = 26
     output_size: int = 1024
 
 
@@ -197,8 +197,8 @@ class FrFTPilotEstimator(DCFTPilotEstimator):
     """Physically bounded FrFT angle acquisition.
 
     Motivated by Luo et al., IEEE Access 2019, DOI 10.1109/ACCESS.2019.2903185.
-    Adaptation: known AMC comb pilots replace GNSS correlations; angle sampling
-    is validation-selected. This implementation does not include
+    Adaptation: known AMC comb pilots replace GNSS correlations; the angle count
+    matches the default DCFT rate count. This implementation does not include
     the paper's NLS/alternate-search extension. Not an exact paper reproduction.
     """
 
